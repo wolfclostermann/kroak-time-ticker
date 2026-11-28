@@ -331,17 +331,36 @@ impl RequestStore {
 
     /// Feeds in kroak-time's latest state: notes which requests have been on
     /// stage and which have since been sung.
+    ///
+    /// A song leaves the stage when its act stops being current, or stays
+    /// current with no song loaded (Stop with only one act; a pause keeps the
+    /// song loaded, so it has a position). It counts as sung unless kroak-time
+    /// put it back on the act's list (stopped or skipped before 60 s), in which
+    /// case the act still has it as their next song. A song queued twice in a
+    /// row for the same act looks the same, and shows as queued until the
+    /// second one is sung.
     pub fn observe(&self, state: KaraokeState) {
         let mut s = self.inner.write().unwrap();
         let mut changed = false;
+        let unloaded = !state.is_playing && state.song_position_ms.is_none();
         for x in s.sent.iter_mut().filter(|x| !x.sung && !x.cancelled) {
             let current = state.current_singer.as_ref().is_some_and(|c| x.is(c));
             if current && state.is_playing && !x.on_stage {
                 x.on_stage = true;
                 x.taken = true;
                 changed = true;
-            } else if x.on_stage && !current {
-                x.sung = true;
+            } else if x.on_stage && (!current || unloaded) {
+                let back_on_list = state
+                    .rotation
+                    .iter()
+                    .chain(state.next_up.as_ref())
+                    .chain(state.current_singer.as_ref())
+                    .any(|s| x.is(s));
+                if back_on_list {
+                    x.on_stage = false;
+                } else {
+                    x.sung = true;
+                }
                 changed = true;
             }
         }
@@ -533,7 +552,7 @@ impl RequestStore {
 }
 
 fn bump_serial(s: &mut Persisted) {
-    s.serial = if s.serial >= i32::MAX { 2 } else { s.serial + 1 };
+    s.serial = if s.serial == i32::MAX { 2 } else { s.serial + 1 };
 }
 
 fn unix_now() -> i64 {
@@ -660,10 +679,16 @@ mod tests {
             is_playing: playing,
             status: String::new(),
             queue_duration_secs: 0,
-            song_position_ms: None,
+            // kroak-time sends a position only while a song is loaded.
+            song_position_ms: playing.then_some(30_000),
             song_duration_ms: None,
             playback_rate: None,
         }
+    }
+
+    /// `current`'s song loaded but paused.
+    fn paused(current: Singer, rotation: Vec<Singer>) -> KaraokeState {
+        KaraokeState { song_position_ms: Some(30_000), ..state(Some(current), None, rotation, false) }
     }
 
     fn stage_of(store: &RequestStore, device: &str) -> Stage {
@@ -692,8 +717,9 @@ mod tests {
         assert_eq!(stage_of(&store, "dev-a"), Stage::OnNow);
 
         // Paused mid-song: still on stage, not sung.
-        store.observe(state(Some(me()), None, vec![me()], false));
+        store.observe(paused(me(), vec![me()]));
         assert_ne!(stage_of(&store, "dev-a"), Stage::Sung);
+        assert_eq!(store.cancel("dev-a", r.request_id).unwrap_err(), CancelError::AlreadySung);
 
         store.observe(state(Some(singer("Bob", "Mr Brightside")), None, vec![], true));
         assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
@@ -784,5 +810,115 @@ mod tests {
         assert_eq!(mine.len(), 1);
         assert!(mine[0].message.is_none());
         assert_eq!(store.recent().len(), 2, "the host still sees both");
+    }
+
+    fn alice() -> Singer {
+        singer("Alice", "Sex on Fire")
+    }
+
+    fn bob() -> Singer {
+        singer("Bob", "Mr Brightside")
+    }
+
+    /// A request that's been on stage, for the stop / skip / end tests.
+    fn on_stage(store: &RequestStore) -> i64 {
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        store.delete(r.request_id);
+        store.observe(state(Some(alice()), None, vec![alice(), bob()], true));
+        assert_eq!(stage_of(store, "dev-a"), Stage::OnNow);
+        r.request_id
+    }
+
+    #[test]
+    fn stopped_early_goes_back_on_the_list_and_on_again_when_replayed() {
+        let store = RequestStore::in_memory();
+        let id = on_stage(&store);
+        // Stop before 60 s: Bob is up, Alice has the same song next again.
+        store.observe(state(Some(bob()), Some(alice()), vec![alice(), bob()], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::UpNext);
+        // Play after Stop gives it back to Alice.
+        store.observe(state(Some(alice()), None, vec![alice(), bob()], true));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::OnNow);
+        // This time she sings it to the end.
+        let next = singer("Alice", "Use Somebody");
+        store.observe(state(Some(bob()), Some(next.clone()), vec![next, bob()], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
+        assert_eq!(store.cancel("dev-a", id).unwrap_err(), CancelError::AlreadySung);
+    }
+
+    #[test]
+    fn stopped_early_can_be_cancelled_again() {
+        let store = RequestStore::in_memory();
+        let id = on_stage(&store);
+        store.observe(state(Some(bob()), Some(alice()), vec![alice(), bob()], false));
+        assert!(store.cancel("dev-a", id).unwrap().was_taken);
+    }
+
+    #[test]
+    fn skipped_early_waits_behind_the_next_act() {
+        let store = RequestStore::in_memory();
+        on_stage(&store);
+        // Bob is on and playing; Alice waits with the same song.
+        store.observe(state(Some(bob()), Some(alice()), vec![bob(), alice()], true));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::UpNext);
+        // Further back in the line, it's queued.
+        let carol = singer("Carol", "Valerie");
+        store.observe(state(Some(bob()), Some(carol.clone()), vec![bob(), carol, alice()], true));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Queued);
+    }
+
+    #[test]
+    fn stopped_with_only_one_act_goes_back_on_the_list() {
+        let store = RequestStore::in_memory();
+        let id = on_stage(&store);
+        // Alice is still the act up, with nothing loaded.
+        store.observe(state(Some(alice()), None, vec![alice()], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::UpNext);
+        assert!(store.cancel("dev-a", id).is_ok());
+    }
+
+    #[test]
+    fn ended_or_stopped_late_is_sung() {
+        // Her next song differs.
+        let store = RequestStore::in_memory();
+        on_stage(&store);
+        let next = singer("Alice", "Use Somebody");
+        store.observe(state(Some(bob()), Some(next.clone()), vec![next, bob()], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
+
+        // Nothing left on her list.
+        let mut done = alice();
+        done.next_song_title = None;
+        done.next_song_artist = None;
+        let store = RequestStore::in_memory();
+        on_stage(&store);
+        store.observe(state(Some(bob()), Some(done.clone()), vec![done.clone(), bob()], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
+
+        // The only act, with nothing left.
+        let store = RequestStore::in_memory();
+        on_stage(&store);
+        store.observe(state(Some(done.clone()), None, vec![done], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
+    }
+
+    #[test]
+    fn removed_from_the_rotation_when_done_is_sung() {
+        let store = RequestStore::in_memory();
+        on_stage(&store);
+        store.observe(state(Some(bob()), None, vec![bob()], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
+    }
+
+    #[test]
+    fn the_same_song_queued_twice_shows_up_next_until_the_second_is_sung() {
+        // Known limit: it looks just like a stop.
+        let store = RequestStore::in_memory();
+        on_stage(&store);
+        store.observe(state(Some(bob()), Some(alice()), vec![alice(), bob()], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::UpNext);
+        store.observe(state(Some(alice()), None, vec![alice(), bob()], true));
+        store.observe(state(Some(bob()), None, vec![bob()], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
     }
 }

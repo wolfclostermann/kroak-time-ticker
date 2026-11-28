@@ -76,3 +76,32 @@ Useful formulas:
     both null). The page currently hides the progress row then, so it flickers in a second after
     each song starts. Showing 0:00 instead, with the length from
     `current_singer.next_song_duration_ms`, would avoid that.
+
+- [ ] **Follow a request when the host swaps its song.** Seen live 2026-11-28: Nehanda & b requested
+  Chaka Khan – "I'm Every Woman" (#479); the host queued Candi Staton – "Young Hearts Run Free"
+  for them instead. A request is matched to kroak-time's state by singer *and* title
+  (`Sent::is`, `src/requests.rs`), so the swapped song never matches: the phone shows "With the
+  host" for up to `HISTORY_SECS` (12 h), never queued / up next / on now / sung, with no time
+  estimate, and the song they'll actually sing isn't shown at all. Cancelling still works, but the
+  TUI then flags it as taken, asking the host to remove a song that isn't there.
+
+  Possible fix: once kroak-time has taken a request (`taken`) and the act's next song is a
+  different one, follow the act rather than the song, and show the song actually queued ("In the
+  queue — Young Hearts Run Free") rather than relabelling the request. The risk is mistaking a
+  swap for an act that has several songs, with the requested one further down their list (the API
+  only shows each act's *next* song). A safe rule: only follow the act when none of that act's
+  open requests matches anything. The `observe` on-stage / sung logic must use the same rule, so
+  the request still ends as "sung". Workaround meanwhile: a host reply from the TUI.
+
+- [ ] **Let the host reject or remove a request.** Today the host can only reply with a message
+  (`set_message`). Wanted:
+  - **Reject:** the singer sees "Not this one" (with the reply, if any) instead of "With the host".
+    It stops counting toward the per-phone limit, and the song can be asked for again without
+    being refused as a duplicate. Works whether or not kroak-time has already taken it.
+  - **Delete:** take it off the host's list entirely (a mistake, a test, spam). Decide whether the
+    phone shows it as removed or it just disappears.
+  - If kroak-time hasn't taken it yet, it must also come off what kroak-time collects (the
+    contract's `requests` list), like a singer's cancel before it's taken.
+  - TUI keys for both, and the new stages on the singer page (`src/static/list.html`).
+  - Might want to be the same mechanism as the swap item above: a host-side "replaced by …"
+    could double as a reject with a note.

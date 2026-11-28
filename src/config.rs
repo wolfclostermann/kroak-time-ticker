@@ -373,7 +373,7 @@ fn default_color_info()    -> String { "#7cfc8a".into() }
 fn default_color_progress() -> String { "#ff8c1a".into() }
 fn default_progress_height() -> u32  { 6 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct NgrokConfig {
     /// Share the ticker over the internet via an ngrok tunnel, in addition to
     /// serving it locally / on the LAN. Off by default.
@@ -391,16 +391,6 @@ pub struct NgrokConfig {
     /// URL each time the ticker starts.
     #[serde(default)]
     pub domain: String,
-}
-
-impl Default for NgrokConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            authtoken: String::new(),
-            domain: String::new(),
-        }
-    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
