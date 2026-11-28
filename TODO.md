@@ -94,7 +94,11 @@ Useful formulas:
   the request still ends as "sung". Workaround meanwhile: a host reply from the TUI.
 
 - [ ] **Let the host reject or remove a request.** Today the host can only reply with a message
-  (`set_message`). Wanted:
+  (`set_message`). Seen live 2026-11-28: a request the host deletes from the act's song list in
+  kroak-time-pro goes back to "With the host" on the phone, indistinguishable from one not added
+  yet. The ticker can't infer the deletion: `/api/state` only shows each act's *next* song, so a
+  song deleted looks the same as one moved further down the act's list. Hence an explicit host
+  action (or, later, kroak-time-pro reporting it through the request contract). Wanted:
   - **Reject:** the singer sees "Not this one" (with the reply, if any) instead of "With the host".
     It stops counting toward the per-phone limit, and the song can be asked for again without
     being refused as a duplicate. Works whether or not kroak-time has already taken it.
@@ -105,3 +109,14 @@ Useful formulas:
   - TUI keys for both, and the new stages on the singer page (`src/static/list.html`).
   - Might want to be the same mechanism as the swap item above: a host-side "replaced by …"
     could double as a reject with a note.
+
+- [ ] **Match a library copy's " 1" suffix.** Seen live 2026-11-28: Christy requested Dusty
+  Springfield – "Son Of A Preacher Man" (#473); the host queued the second copy in the library,
+  file `…Son Of A Preacher Man_1.mp3`, which kroak-time-pro titles **"Son Of A Preacher Man 1"**.
+  `Sent::is` compares normalised titles exactly, so it never matched: the request stayed "With
+  the host" although she sang it. Both catalogs list such copies side by side (≈390 of ~19k titles
+  end in " N"; most are duplicate copies, a few are real titles like "9 To 5", "5 4 3 2 1").
+  Fix: if the titles don't match exactly, compare them again with one trailing " <1–2 digits>"
+  stripped from either side. The comparison is always within one act, so a false match
+  ("Route 66" vs "Route 67") is very unlikely. Tests for: plain ↔ " 1", " 1" ↔ plain, " 1" ↔
+  " 2", and a real numeric title still matching itself.
