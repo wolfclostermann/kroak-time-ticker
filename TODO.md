@@ -77,24 +77,41 @@ Useful formulas:
     each song starts. Showing 0:00 instead, with the length from
     `current_singer.next_song_duration_ms`, would avoid that.
 
-- [ ] **Follow a request when the host swaps its song.** Seen live 2026-11-28: Nehanda & b requested
-  Chaka Khan – "I'm Every Woman" (#479); the host queued Candi Staton – "Young Hearts Run Free"
-  for them instead. A request is matched to kroak-time's state by singer *and* title
-  (`Sent::is`, `src/requests.rs`), so the swapped song never matches: the phone shows "With the
-  host" for up to `HISTORY_SECS` (12 h), never queued / up next / on now / sung, with no time
-  estimate, and the song they'll actually sing isn't shown at all. Cancelling still works, but the
-  TUI then flags it as taken, asking the host to remove a song that isn't there.
+- [ ] **Follow requests by id, not by matching titles (needs kroak-time-pro).** A request is matched
+  to kroak-time's state by singer *and* title (`Sent::is`, `src/requests.rs`). Seen live
+  2026-11-28, all stuck on "With the host" for up to `HISTORY_SECS` (12 h), never queued / up next
+  / on now / sung:
+  - **Swapped song:** Nehanda & b requested Chaka Khan – "I'm Every Woman" (#479); the host
+    queued Candi Staton – "Young Hearts Run Free" instead.
+  - **Another library copy:** Christy requested "Son Of A Preacher Man" (#473); the host queued
+    the library's second copy (`…_1.mp3`), titled "Son Of A Preacher Man 1". She sang it.
+  - **Different title or artist** (owner): e.g. people request Miley Cyrus – "The Climb", which
+    the library has as Hannah Montana.
+  - **Deleted song:** a request the host deletes from the act's list goes back to "With the host",
+    indistinguishable from one not added yet (`/api/state` shows only each act's *next* song).
 
-  Possible fix: once kroak-time has taken a request (`taken`) and the act's next song is a
-  different one, follow the act rather than the song, and show the song actually queued ("In the
-  queue — Young Hearts Run Free") rather than relabelling the request. The risk is mistaking a
-  swap for an act that has several songs, with the requested one further down their list (the API
-  only shows each act's *next* song). A safe rule: only follow the act when none of that act's
-  open requests matches anything. The `observe` on-stage / sung logic must use the same rule, so
-  the request still ends as "sung". Workaround meanwhile: a host reply from the TUI.
+  Owner's decision (2026-11-28): **procedural, not matching** (no suffix stripping or fuzzy
+  matching). kroak-time-pro links the list entry it queued to the request, and reports each
+  request's status by `request_id` in a new `requests` array in `/api/state` (`pending`, `queued`,
+  `on_stage`, `sung`, `deleted`, `dismissed`, plus the act, the song actually queued and its time).
+  Spec: kroak-time-pro `HANDOFF-ticker-request-status.md`.
 
-- [ ] **Let the host reject or remove a request.** Today the host can only reply with a message
-  (`set_message`). Wanted:
+  Ticker side, once that lands:
+  - `KaraokeState` (`src/state.rs`): `#[serde(default)] requests: Vec<…>`, so an older
+    kroak-time / kroak-time-pro still parses.
+  - `Sent::stage` and `RequestStore::observe`: when `requests` lists this request, take its stage
+    from `status` (up next when its act is `next_up` / current between songs); fall back to
+    today's matching (including the stop/skip logic) only when kroak-time doesn't send it.
+  - Phone (`src/static/list.html`): show the queued song when it differs from the request's
+    ("In the queue — Young Hearts Run Free"), and new stages for `deleted` and `dismissed`
+    ("Not this one"). Neither counts toward the per-phone limit or the duplicate check.
+  - TUI: the same stages in the host list.
+  Workaround meanwhile: a host reply from the TUI.
+
+- [ ] **Let the host reject or remove a request in the ticker.** Today the host can only reply with
+  a message (`set_message`). Rejections and deletions made in kroak-time-pro will arrive through
+  the item above; this is for the ticker's own TUI (e.g. before kroak-time-pro takes a request, or
+  without kroak-time-pro). Wanted:
   - **Reject:** the singer sees "Not this one" (with the reply, if any) instead of "With the host".
     It stops counting toward the per-phone limit, and the song can be asked for again without
     being refused as a duplicate. Works whether or not kroak-time has already taken it.
@@ -102,6 +119,4 @@ Useful formulas:
     phone shows it as removed or it just disappears.
   - If kroak-time hasn't taken it yet, it must also come off what kroak-time collects (the
     contract's `requests` list), like a singer's cancel before it's taken.
-  - TUI keys for both, and the new stages on the singer page (`src/static/list.html`).
-  - Might want to be the same mechanism as the swap item above: a host-side "replaced by …"
-    could double as a reject with a note.
+  - TUI keys for both; share the phone stages with the item above.
