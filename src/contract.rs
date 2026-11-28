@@ -387,7 +387,7 @@ impl Contract {
     fn handle(&self, store: &RequestStore, method: &Method, path: &str, body: &Value) -> Option<Value> {
         let path = if path.is_empty() { "/" } else { path };
         let mut best: Option<(&Op, usize, BTreeMap<String, Value>)> = None;
-        for op in self.ops.iter().filter(|o| &o.method == method && o.path == path) {
+        for op in self.ops.iter().filter(|o| o.method == *method && o.path == path) {
             let mut binds = BTreeMap::new();
             let score = match &op.body {
                 Some(p) => match match_pattern(p, body, &mut binds) {
@@ -396,7 +396,7 @@ impl Contract {
                 },
                 None => 0,
             };
-            if best.as_ref().map_or(true, |(_, s, _)| score > *s) {
+            if best.as_ref().is_none_or(|(_, s, _)| score > *s) {
                 best = Some((op, score, binds));
             }
         }
