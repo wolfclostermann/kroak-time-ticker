@@ -28,6 +28,11 @@ pub struct KaraokeState {
     pub current_singer: Option<Singer>,
     pub next_up: Option<Singer>,
     pub rotation: Vec<Singer>,
+    /// Acts on hold (kroak-time-pro's held acts; kroak-time's Waiting list),
+    /// in hold order. They are not in `rotation`. `#[serde(default)]` for an
+    /// older kroak-time that doesn't send it.
+    #[serde(default)]
+    pub waiting: Vec<Singer>,
     pub singer_count: usize,
     pub is_playing: bool,
     pub status: String,

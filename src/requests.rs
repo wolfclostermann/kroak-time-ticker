@@ -146,6 +146,10 @@ impl Sent {
             if let Some(s) = st.rotation.iter().find(|s| self.is(s)) {
                 return (Stage::Queued, s.sings_in_secs);
             }
+            if let Some(s) = st.waiting.iter().find(|s| self.is(s)) {
+                // A held act has no time, except the one coming back next.
+                return (Stage::OnHold, s.sings_in_secs);
+            }
         }
         if self.taken {
             (Stage::WithHost, None)
@@ -181,6 +185,9 @@ pub enum Stage {
     WithHost,
     /// In the rotation as this singer's next song.
     Queued,
+    /// This is the singer's next song, but their act is on hold (out of the
+    /// rotation for now; kroak-time's `waiting` list).
+    OnHold,
     UpNext,
     OnNow,
     Sung,
@@ -196,6 +203,7 @@ impl Stage {
             Stage::Sent => "sent",
             Stage::WithHost => "with host",
             Stage::Queued => "queued",
+            Stage::OnHold => "on hold",
             Stage::UpNext => "up next",
             Stage::OnNow => "on now",
             Stage::Sung => "sung",
@@ -353,6 +361,7 @@ impl RequestStore {
                 let back_on_list = state
                     .rotation
                     .iter()
+                    .chain(&state.waiting)
                     .chain(state.next_up.as_ref())
                     .chain(state.current_singer.as_ref())
                     .any(|s| x.is(s));
@@ -675,6 +684,7 @@ mod tests {
             current_singer: current,
             next_up: next,
             rotation,
+            waiting: Vec::new(),
             singer_count: 0,
             is_playing: playing,
             status: String::new(),
@@ -827,6 +837,55 @@ mod tests {
         store.observe(state(Some(alice()), None, vec![alice(), bob()], true));
         assert_eq!(stage_of(store, "dev-a"), Stage::OnNow);
         r.request_id
+    }
+
+    /// `state` with `held` on hold (kroak-time-pro's held acts, sent as `waiting`).
+    fn with_held(mut st: KaraokeState, held: Vec<Singer>) -> KaraokeState {
+        st.waiting = held;
+        st
+    }
+
+    #[test]
+    fn a_held_act_shows_on_hold_and_queued_again_when_unheld() {
+        let store = RequestStore::in_memory();
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        store.delete(r.request_id);
+        let held = Singer { sings_in_secs: None, ..alice() };
+        store.observe(with_held(state(Some(bob()), None, vec![bob()], false), vec![held]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::OnHold);
+        assert_eq!(store.tracked(1000, |_| true)[0].sings_in_secs, None);
+        // Still the singer's to remove.
+        assert!(store.cancel("dev-a", r.request_id).is_ok());
+
+        let store = RequestStore::in_memory();
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        store.delete(r.request_id);
+        store.observe(with_held(state(Some(bob()), None, vec![bob()], false), vec![alice()]));
+        // Unheld: back in the rotation.
+        store.observe(state(Some(bob()), None, vec![bob(), alice()], false));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Queued);
+    }
+
+    #[test]
+    fn stopped_early_then_held_is_not_sung() {
+        let store = RequestStore::in_memory();
+        on_stage(&store);
+        // Stopped before 60 s and held: the song is back on her list, in the hold.
+        store.observe(with_held(state(Some(bob()), None, vec![bob()], false), vec![alice()]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::OnHold);
+        // Unheld and sung to the end this time.
+        store.observe(state(Some(alice()), None, vec![bob(), alice()], true));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::OnNow);
+        let next = singer("Alice", "Use Somebody");
+        store.observe(with_held(state(Some(bob()), None, vec![bob()], false), vec![next]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
+    }
+
+    #[test]
+    fn an_older_kroak_time_without_waiting_still_parses() {
+        let json = r#"{"current_singer":null,"next_up":null,"rotation":[],"singer_count":0,"is_playing":false,"status":"ok"}"#;
+        let st: KaraokeState = serde_json::from_str(json).unwrap();
+        assert!(st.waiting.is_empty());
     }
 
     #[test]

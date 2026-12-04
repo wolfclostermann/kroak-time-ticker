@@ -39,6 +39,7 @@
   .lbl-now    { font-weight: 700; margin-right: 14px; }
   .lbl-next   { font-weight: 700; margin-right: 14px; }
   .lbl-up     { font-weight: 700; margin-right: 14px; }
+  .lbl-held   { font-weight: 700; margin-right: 14px; }
   .singer-name{ font-weight: 600; }
   .song-title { font-style: italic; }
   .dot        { color: #555; margin: 0 10px; }
@@ -90,6 +91,7 @@
     .lbl-now    { color: ${SCROLL_CFG.color_now};    }
     .lbl-next   { color: ${SCROLL_CFG.color_next};   }
     .lbl-up     { color: ${SCROLL_CFG.color_up};     }
+    .lbl-held   { color: ${SCROLL_CFG.color_up};     }
     .singer-name{ color: ${SCROLL_CFG.color_singer}; }
     .song-title { color: ${SCROLL_CFG.color_song};   }
     .song-artist{ color: ${SCROLL_CFG.color_artist}; }
@@ -229,7 +231,24 @@
       `<span class="song-artist">${esc(timeTxt)}</span></span>`;
   }
 
-  function buildEmptyContent() {
+  // The acts on hold (kroak-time's `waiting` list), after the rotation under
+  // their own label; '' with none, or with [ticker].omit_held_from_ticker on.
+  // Names already shown (NOW / NEXT: the held act singing by hand, or the
+  // one coming back next) are left out.
+  function heldSegHtml(s, skipNames) {
+    if (TICKER_CFG.omit_held_from_ticker) return '';
+    const held = ((s && s.waiting) || [])
+      .filter(r => !skipNames.has(r.name) && (TICKER_CFG.show_empty_singers || r.next_song_title));
+    if (held.length === 0) return '';
+    const entries = held.map(r => {
+      let html = `${singTimeHtml(r, TICKER_CFG.sing_time)}<span class="up-singer">${esc(r.name)}</span>`;
+      if (r.next_song_title) html += `<span class="up-song">${esc(r.next_song_title)}</span>`;
+      return html;
+    }).join('<span class="pipe">  </span>');
+    return `<span class="seg"><span class="lbl-held">${esc(SCROLL_CFG.label_held || 'ON HOLD')}</span>${entries}</span>`;
+  }
+
+  function buildEmptyContent(s) {
     const nextText  = TICKER_CFG.empty_next_text || 'Your Name Could Be Here';
     const thenItems = (TICKER_CFG.empty_then_text && TICKER_CFG.empty_then_text.length)
       ? TICKER_CFG.empty_then_text
@@ -241,7 +260,7 @@
     const thenEntries = thenItems.map(t => `<span class="up-singer">${esc(t)}</span>`).join('<span class="pipe">  </span>');
     const thenSeg = `<span class="seg"><span class="lbl-up">${esc(SCROLL_CFG.label_up)}</span>${thenEntries}</span>`;
 
-    return [nextSeg, thenSeg, fairnessSegHtml(TICKER_CFG.sing_time)].join('<span class="pipe">◆</span>');
+    return [nextSeg, thenSeg, heldSegHtml(s, new Set()), fairnessSegHtml(TICKER_CFG.sing_time)].filter(Boolean).join('<span class="pipe">◆</span>');
   }
 
   function buildContent(s) {
@@ -250,7 +269,7 @@
     }
 
     if (!s.rotation || s.rotation.length === 0) {
-      return buildEmptyContent();
+      return buildEmptyContent(s);
     }
 
     const cfg     = TICKER_CFG.queue_info;
@@ -338,6 +357,8 @@
       }
     });
     flushChunk();
+    const heldSeg = heldSegHtml(s, skipNames);
+    if (heldSeg) parts.push(heldSeg);
 
     return parts.join('<span class="pipe">◆</span>');
   }

@@ -145,6 +145,8 @@ define_fields! {
     SingerCount => ticker.singer_count, Num, false, "Local cap on how many upcoming singers /scroll shows, beyond NOW/NEXT. 0 = no override, use whatever kroak-time reports.";
     ShowAllSingers => ticker.show_all_singers, Bool, false, "Ignore singer_count and kroak-time's reported cap; /scroll always shows every singer in the rotation.";
     ShowEmptySingers => ticker.show_empty_singers, Bool, false, "Show singers with no song queued in the THEN list.";
+    ShowHeldOnDashboard => ticker.show_held_on_dashboard, Bool, false, "List the acts on hold at the bottom of the dashboard (/) rotation table.";
+    OmitHeldFromTicker => ticker.omit_held_from_ticker, Bool, false, "Leave the acts on hold off /scroll (otherwise they follow the rotation under the held label).";
     EmptyNextText => ticker.empty_next_text, Text, false, "NEXT placeholder text shown when the rotation is empty.";
     EmptyThenText => ticker.empty_then_text, List, false, "THEN placeholder entries shown when the rotation is empty — the call to action, e.g. \"Just fill out a slip\" or \"Scan the QR code\".";
     ShowRequestButton => ticker.show_request_button, Bool, false, "Show the \"Request your song\" button at the top of the dashboard (/), linking to request_button_url.";
@@ -157,6 +159,7 @@ define_fields! {
     HeroNextLabel => ticker.hero_next_label, Text, false, "Label above the next singer's name on the dashboard (/).";
     BadgeNowText => ticker.badge_now_text, Text, false, "Badge text marking the current singer's row in the dashboard table.";
     BadgeNextText => ticker.badge_next_text, Text, false, "Badge text marking the next singer's row in the dashboard table.";
+    BadgeHeldText => ticker.badge_held_text, Text, false, "Badge text marking a held act's row in the dashboard table.";
     ShowSongProgress => ticker.show_song_progress, Bool, false, "Show elapsed / remaining time and a progress bar for the song on stage: under the current singer on the dashboard (/), and along the bottom of /scroll.";
     QiShowAtStart => ticker.queue_info.show_at_start, Bool, false, "Show the singer-count/queue-time banner as soon as the ticker loads.";
     QiEveryN => ticker.queue_info.show_every_n_singers, Num, false, "Re-show the singer-count/queue-time banner after this many singers take their turn. 0 disables the recurring banner.";
@@ -182,6 +185,7 @@ define_fields! {
     ScLabelNow => scroll.label_now, Text, false, "Text of the \"NOW\" label before the current singer.";
     ScLabelNext => scroll.label_next, Text, false, "Text of the \"NEXT\" label before the next singer.";
     ScLabelUp => scroll.label_up, Text, false, "Text of the \"THEN\" label before each upcoming-singers group.";
+    ScLabelHeld => scroll.label_held, Text, false, "Text of the label before the acts on hold, after the rotation.";
     ScLabelInfo => scroll.label_info, Text, false, "Text of the \"QUEUE\" label on the singer-count/queue-time banner.";
     ScColorProgress => scroll.color_progress, Color, false, "Song progress bar color, along the bottom of the banner.";
     ScProgressHeight => scroll.progress_height, Num, false, "Song progress bar height in pixels. 0 hides it.";
@@ -230,6 +234,8 @@ const TABS: [Tab; 4] = [
             G("Queue display"),
             F(Key::ShowAllSingers, None),
             F(Key::SingerCount, None),
+            F(Key::ShowHeldOnDashboard, None),
+            F(Key::OmitHeldFromTicker, None),
             F(Key::QiEveryN, Some("queue_banner_every")),
             F(Key::StEnabled, Some("sing_times")),
             F(Key::StPerSinger, Some("per_singer_times")),
@@ -246,6 +252,7 @@ const TABS: [Tab; 4] = [
             F(Key::HeroNextLabel, None),
             F(Key::BadgeNowText, None),
             F(Key::BadgeNextText, None),
+            F(Key::BadgeHeldText, None),
             F(Key::TiktokButtonText, None),
             F(Key::TiktokButtonUrl, None),
             G("Scroll (/scroll)"),
@@ -256,6 +263,7 @@ const TABS: [Tab; 4] = [
             F(Key::ScLabelNow, None),
             F(Key::ScLabelNext, None),
             F(Key::ScLabelUp, None),
+            F(Key::ScLabelHeld, None),
             F(Key::ScLabelInfo, None),
             F(Key::ScProgressHeight, None),
             G("Scroll colours"),
@@ -866,6 +874,7 @@ fn stage_color(stage: Stage) -> Color {
         Stage::Sent => Color::Gray,
         Stage::WithHost => Color::Cyan,
         Stage::Queued => Color::Blue,
+        Stage::OnHold => Color::Magenta,
         Stage::UpNext => Color::Yellow,
         Stage::OnNow => Color::Green,
         Stage::Sung => Color::DarkGray,
