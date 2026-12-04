@@ -70,6 +70,17 @@ pub struct TickerConfig {
     #[serde(default)]
     pub show_empty_singers: bool,
 
+    /// Show the acts on hold (kroak-time's `waiting` list) at the bottom of
+    /// the dashboard (/) rotation table, after everyone in the rotation.
+    /// Default true.
+    #[serde(default = "default_true")]
+    pub show_held_on_dashboard: bool,
+
+    /// Leave the acts on hold off the /scroll ticker. Default false: they
+    /// follow the rotation under their own label (`[scroll].label_held`).
+    #[serde(default)]
+    pub omit_held_from_ticker: bool,
+
     /// "NEXT" text shown when there is no one in the rotation.
     #[serde(default = "default_empty_next_text")]
     pub empty_next_text: String,
@@ -123,6 +134,11 @@ pub struct TickerConfig {
     #[serde(default = "default_badge_next_text")]
     pub badge_next_text: String,
 
+    /// Text of the badge marking a held act's row in the dashboard rotation
+    /// table.
+    #[serde(default = "default_badge_held_text")]
+    pub badge_held_text: String,
+
     /// Show elapsed / remaining time and a progress bar for the song on
     /// stage, under the current singer on the dashboard (/), and a progress
     /// bar along the bottom of the /scroll banner. Needs a
@@ -148,6 +164,8 @@ impl Default for TickerConfig {
             show_all_singers: false,
             poll_interval_ms: default_poll_interval(),
             show_empty_singers: false,
+            show_held_on_dashboard: true,
+            omit_held_from_ticker: false,
             empty_next_text: default_empty_next_text(),
             empty_then_text: default_empty_then_text(),
             show_request_button: default_true(),
@@ -160,6 +178,7 @@ impl Default for TickerConfig {
             hero_next_label: default_hero_next_label(),
             badge_now_text: default_badge_now_text(),
             badge_next_text: default_badge_next_text(),
+            badge_held_text: default_badge_held_text(),
             show_song_progress: true,
             queue_info: QueueInfoConfig::default(),
             sing_time: SingTimeConfig::default(),
@@ -315,6 +334,10 @@ pub struct ScrollConfig {
     #[serde(default = "default_label_up")]
     pub label_up: String,
 
+    /// Text of the label before the acts on hold, after the rotation.
+    #[serde(default = "default_label_held")]
+    pub label_held: String,
+
     /// Text of the "QUEUE" label on the singer-count / queue-time banner.
     #[serde(default = "default_label_info")]
     pub label_info: String,
@@ -347,6 +370,7 @@ impl Default for ScrollConfig {
             label_now:    default_label_now(),
             label_next:   default_label_next(),
             label_up:     default_label_up(),
+            label_held:   default_label_held(),
             label_info:   default_label_info(),
             color_progress:  default_color_progress(),
             progress_height: default_progress_height(),
@@ -368,6 +392,7 @@ fn default_color_artist()  -> String { "#aaa".into() }
 fn default_label_now()     -> String { "NOW".into() }
 fn default_label_next()    -> String { "NEXT".into() }
 fn default_label_up()      -> String { "THEN".into() }
+fn default_label_held()    -> String { "ON HOLD".into() }
 fn default_label_info()    -> String { "QUEUE".into() }
 fn default_color_info()    -> String { "#7cfc8a".into() }
 fn default_color_progress() -> String { "#ff8c1a".into() }
@@ -521,6 +546,9 @@ fn default_badge_now_text() -> String {
 fn default_badge_next_text() -> String {
     "NEXT".to_string()
 }
+fn default_badge_held_text() -> String {
+    "ON HOLD".to_string()
+}
 
 impl Config {
     pub fn load_or_create(path: &Path) -> Result<Self> {
@@ -576,6 +604,10 @@ const CONFIG_HEADER: &str = r##"# kroak-time-ticker configuration
 #                             # cap entirely, and always show every singer in the rotation.
 # show_empty_singers = false # When true, singers with no song queued are still shown in the
 #                             # THEN list. Default false hides them.
+# show_held_on_dashboard = true # List the acts on hold at the bottom of the dashboard (/)
+#                             # rotation table.
+# omit_held_from_ticker = false # Leave the acts on hold off /scroll. Default false shows them
+#                             # after the rotation, under [scroll].label_held.
 # empty_next_text = "Your Name Could Be Here"   # NEXT placeholder shown when rotation is empty.
 # empty_then_text = ["Just scan the QR code", "Or Fill Out A Slip"]   # THEN placeholder entries.
 # show_request_button = true # Show the "Request your song" button at the top of the
@@ -591,6 +623,7 @@ const CONFIG_HEADER: &str = r##"# kroak-time-ticker configuration
 # hero_next_label = "Next Up"      # Label above the next singer's name on the dashboard.
 # badge_now_text = "NOW"           # Badge text marking the current singer's row in the table.
 # badge_next_text = "NEXT"         # Badge text marking the next singer's row in the table.
+# badge_held_text = "ON HOLD"      # Badge text marking a held act's row in the table.
 # show_song_progress = true        # Elapsed / remaining time + progress bar for the song on
 #                                   # stage, under the current singer on the dashboard.
 #
@@ -635,6 +668,7 @@ const CONFIG_HEADER: &str = r##"# kroak-time-ticker configuration
 # label_now = "NOW"          # Text of the "NOW" label before the current singer.
 # label_next = "NEXT"        # Text of the "NEXT" label before the next singer.
 # label_up = "THEN"          # Text of the "THEN" label before each upcoming-singers group.
+# label_held = "ON HOLD"     # Text of the label before the acts on hold, after the rotation.
 # label_info = "QUEUE"       # Text of the "QUEUE" label on the singer-count / queue-time banner.
 # color_progress = "#ff8c1a" # Song progress bar along the bottom (needs show_song_progress).
 # progress_height = 6        # Song progress bar height in pixels. 0 hides it.

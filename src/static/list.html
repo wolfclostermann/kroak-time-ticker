@@ -256,6 +256,8 @@
   .badge-now  { background: rgba(217,165,20,0.18); color: var(--now-color);  border: 1px solid rgba(217,165,20,0.35); }
   .badge-next { background: rgba(0,156,165,0.15);  color: var(--next-color); border: 1px solid rgba(0,156,165,0.3); }
   .badge-num  { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+  .badge-held { background: var(--surface); color: var(--muted); border: 1px dashed var(--border); }
+  tbody tr.row-held { opacity: 0.6; }
 
   .sing-time {
     color: var(--accent);
@@ -470,6 +472,7 @@
   }
   .my-req-stage.with_host { color: var(--next-color); }
   .my-req-stage.queued    { color: var(--accent); }
+  .my-req-stage.on_hold   { color: var(--next-color); }
   .my-req-stage.up_next,
   .my-req-stage.on_now    { color: var(--now-color); }
   .my-req-stage.on_now    { background: var(--now-color); color: var(--bg); border-color: var(--now-color); }
@@ -815,6 +818,22 @@
   }
   setInterval(renderProgress, 250);
 
+  // A row for an act on hold, below the rotation. A held act has no time,
+  // except the one kroak-time brings back next.
+  function heldRow(singer) {
+    const badge = `<span class="badge badge-held">${esc(TICKER_CFG.badge_held_text || 'ON HOLD')}</span>`;
+    let songHtml = `<span class="no-song">no song queued</span>`;
+    if (singer.next_song_title) {
+      songHtml = `<span class="song-title">${esc(singer.next_song_title)}</span>`;
+      if (singer.next_song_artist) songHtml += ` <span class="song-artist">— ${esc(singer.next_song_artist)}</span>`;
+    }
+    return `<tr class="row-held">
+          <td>${badge}${singTimeBadge(singer)}</td>
+          <td><span class="singer-name">${esc(singer.name)}</span></td>
+          <td>${songHtml}</td>
+        </tr>`;
+  }
+
   async function update() {
     const dot    = document.getElementById('status-dot');
     const banner = document.getElementById('queue-banner');
@@ -856,6 +875,11 @@
         ? (s.rotation || [])
         : (s.rotation || []).filter(r => r.next_song_title || r.name === nowName || r.name === nextName);
 
+      // Acts on hold (kroak-time's `waiting` list), listed after the rotation.
+      // The one singing by hand is already on the Now Singing card.
+      const held = TICKER_CFG.show_held_on_dashboard === false ? [] : (s.waiting || [])
+        .filter(r => r.name !== nowName && (TICKER_CFG.show_empty_singers || r.next_song_title));
+
       const tbody = document.getElementById('tbody');
 
       if (rotation.length === 0) {
@@ -870,7 +894,7 @@
         tbody.innerHTML = thenItems.map((t, i) => `<tr>
           <td><span class="badge badge-num">${i + 1}</span></td>
           <td colspan="2"><span class="singer-name">${esc(t)}</span></td>
-        </tr>`).join('');
+        </tr>`).join('') + held.map(heldRow).join('');
 
         document.getElementById('last-updated').textContent =
           `Updated ${new Date().toLocaleTimeString()}`;
@@ -905,7 +929,7 @@
           <td><span class="singer-name">${esc(singer.name)}</span></td>
           <td>${songHtml}</td>
         </tr>`;
-      }).join('');
+      }).join('') + held.map(heldRow).join('');
 
       document.getElementById('last-updated').textContent =
         `Updated ${new Date().toLocaleTimeString()}`;
@@ -1319,6 +1343,7 @@
         case 'sent':      return 'Sent';
         case 'with_host': return 'With the host';
         case 'queued':    return 'In the queue' + aboutMins(r.sings_in_secs);
+        case 'on_hold':   return 'On hold' + aboutMins(r.sings_in_secs);
         case 'up_next':   return 'Up next!' + aboutMins(r.sings_in_secs);
         case 'on_now':    return 'On stage now';
         case 'sung':      return 'Sung — thanks!';
@@ -1343,7 +1368,7 @@
     toggleEl.addEventListener('click', () => setCollapsed(!collapsed));
 
     // A song can be removed until it's on stage.
-    const CANCELLABLE = new Set(['sent', 'with_host', 'queued', 'up_next']);
+    const CANCELLABLE = new Set(['sent', 'with_host', 'queued', 'on_hold', 'up_next']);
 
     let lastMine = '';
     function renderMine(reqs) {

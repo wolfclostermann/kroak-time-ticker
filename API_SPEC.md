@@ -4,6 +4,18 @@ kroak-time-ticker polls this endpoint every 1500 ms to drive its OBS overlays. I
 
 ---
 
+## What's new — held acts (kroak-time-pro hold-acts release)
+
+The response gains `waiting`: the acts on hold, in hold order, each a Singer object with
+`is_waiting: true`. Held acts are **not** in `rotation`, and `current_singer` / `next_up` pass
+over them, except for a held act singing by hand (`current_singer`) or the one coming back next
+(`next_up`, the only held act with a `sings_in_secs`). An older kroak-time that doesn't send
+`waiting` is read as nobody held. This ticker lists held acts at the bottom of the dashboard (/)
+unless `[ticker].show_held_on_dashboard = false`, and after the rotation on /scroll unless
+`[ticker].omit_held_from_ticker = true`. A phone request whose singer is held shows as *On hold*.
+
+---
+
 ## What's new — estimated singing times (rotation-timing release)
 
 Every Singer object gains two fields, `sings_in_secs` and `sings_at` (see the Singer object
@@ -32,6 +44,7 @@ No authentication. No query parameters. Always returns JSON.
   "current_singer": <Singer | null>,
   "next_up":        <Singer | null>,
   "rotation":       <Singer[]>,
+  "waiting":        <Singer[]>,
   "singer_count":   <integer>,
   "is_playing":     <boolean>,
   "status":         <string>,
@@ -49,6 +62,7 @@ No authentication. No query parameters. Always returns JSON.
 | `current_singer` | Singer \| null | The singer who is currently up at the microphone (their turn in rotation). `null` when the rotation is empty. |
 | `next_up` | Singer \| null | The singer immediately after `current_singer` in rotation order. If `current_singer` is last, wrap to the first singer. `null` when there is only one singer or the rotation is empty. |
 | `rotation` | Singer[] | All singers in rotation order, starting from position 1. Always the full list — the ticker decides how many to display. |
+| `waiting` | Singer[] | Optional. Acts on hold, in hold order; they are not in `rotation`. Empty or absent with nobody held. |
 | `singer_count` | integer | A display hint passed through to the ticker unchanged. Set it to however many singers beyond NOW/NEXT you want shown in the overlay (default: 8). |
 | `is_playing` | boolean | `true` when a song is actively being performed by `current_singer`. `false` between songs or when the rotation is idle. |
 | `status` | string | Health string (see Status values below). |
@@ -80,6 +94,7 @@ No authentication. No query parameters. Always returns JSON.
 | `next_song_title` | string \| null | Title of the singer's next queued song, or `null` if their queue is empty. |
 | `next_song_duration_ms` | integer \| null | Optional. Catalog length of that song in milliseconds, at normal speed. `null` with an empty queue, when the catalog doesn't know the length, or from an older kroak-time. |
 | `is_current` | boolean | `true` only for the singer who matches `current_singer`. Set to `false` for all others, including `next_up`. |
+| `is_waiting` | boolean | `true` for the entries in `waiting`. This ticker doesn't read it: it goes by which list a singer is in. |
 | `sings_in_secs` | integer \| null | Estimated seconds from now until this singer next starts singing. `0` for the singer performing now (or, between songs, the singer at the top of the rotation). `null` when kroak-time has rotation timing switched off, when the singer was skipped as empty, or from an older kroak-time that doesn't send the field. |
 | `sings_at` | integer \| null | The same estimate as a Unix timestamp (UTC epoch seconds): snapshot time + `sings_in_secs`. `null` whenever `sings_in_secs` is `null`. |
 
