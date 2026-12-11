@@ -120,3 +120,44 @@ Useful formulas:
   - If kroak-time hasn't taken it yet, it must also come off what kroak-time collects (the
     contract's `requests` list), like a singer's cancel before it's taken.
   - TUI keys for both; share the phone stages with the item above.
+
+- [ ] **Serve the "Now Singing" chiron from the ticker, so OBS can load it by URL.** The chiron
+  lives outside this repo (`~/Projects/obs-ticker/now-singing.html`, with `now-singing.json` and
+  `karaoke-common.json` beside it) and polls this ticker's `/api/state`. OBS loads it as a local
+  file. Since OBS's browser moved to CEF 150 (seen live 2026-12-11), every poll is blocked:
+  `Access to fetch at 'http://192.168.137.1:8080/api/state' from origin 'http://absolute' has been
+  blocked by CORS policy: The request client is not a secure context and the resource is in
+  more-private address space 'local'.` That's Chromium's Private/Local Network Access rule: a local
+  file in OBS gets the non-secure origin `http://absolute`, which may not call a LAN address. CORS
+  headers can't fix it; `CorsLayer::permissive()` is already on. `/scroll` is fine because it's
+  same-origin.
+
+  Workaround in use: on the OBS Mac, `python3 -m http.server 8787 --bind 127.0.0.1` in
+  `~/Projects/obs-ticker`, with the OBS source set to `http://localhost:8787/now-singing.html`.
+  (localhost counts as a secure context, and loopback → LAN is allowed.) It has to be running
+  whenever OBS is.
+
+  What to change:
+  1. **Bring the page in** as `src/static/now-singing.html`, embedded with `include_str!` like
+     `list.html` / `scroll.html` (`src/server.rs`), and serve it at `GET /now-singing`. OBS then
+     uses `http://<ticker-ip>:8080/now-singing`, same-origin with `/api/state`.
+  2. **Relative API URL.** Its default `apiUrl` is the hard-coded
+     `http://192.168.137.1:8080/api/state`; when served from the ticker, use `/api/state` so it
+     follows whatever IP/port the ticker has (and works through ngrok too).
+  3. **Config.** It loads `./now-singing.json` (apiUrl, label, pollMs) and
+     `./karaoke-common.json` (transition, colours, bar width, font size, timings) from beside
+     itself, falling back to localStorage then built-in defaults. Served from the ticker those
+     fetches would 404. Either move the settings into a `[now_singing]` section of
+     `kroak-time-ticker.toml` and render them into the page like `render_scroll_html` does for
+     `[scroll]`, or serve those two JSON files at those paths. The TOML route is consistent with
+     `/scroll` and makes them editable in one place; current values are in the obs-ticker repo.
+  4. **Keep the page's own behaviour:** shown only while `status == "ok"` and `is_playing`; hidden
+     after 3 failed polls; "Name - Title" (just the name with no title); progress bar from
+     `song_position_ms` / `song_duration_ms` / `playback_rate`, falling back to
+     `current_singer.next_song_duration_ms`.
+  5. **List it** with the other URLs in `print_startup_info` and the TUI status pane
+     (`StartupInfo`: `local_…` / `lan_…` / ngrok), e.g. "Now Singing: http://<ip>:8080/now-singing".
+  6. Once OBS points at it, retire the Mac's localhost server.
+
+  `obs-ticker.html` (the scrolling message ticker) doesn't call the API, so it can stay a local
+  file.
