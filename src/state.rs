@@ -21,6 +21,11 @@ pub struct Singer {
     /// The same estimate as a Unix timestamp (seconds), for clock-time display.
     #[serde(default)]
     pub sings_at: Option<i64>,
+    /// kroak-time-pro: this act won't finish its next song before the night's
+    /// end time. `false` with no end time set, and absent from kroak-time,
+    /// which doesn't send it. /scroll leaves these acts out.
+    #[serde(default)]
+    pub past_end_time: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
