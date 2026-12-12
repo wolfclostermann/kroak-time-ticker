@@ -676,6 +676,7 @@ mod tests {
             is_current: false,
             sings_in_secs: Some(600),
             sings_at: None,
+            past_end_time: false,
         }
     }
 
