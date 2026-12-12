@@ -147,6 +147,8 @@ define_fields! {
     ShowEmptySingers => ticker.show_empty_singers, Bool, false, "Show singers with no song queued in the THEN list.";
     ShowHeldOnDashboard => ticker.show_held_on_dashboard, Bool, false, "List the acts on hold at the bottom of the dashboard (/) rotation table.";
     OmitHeldFromTicker => ticker.omit_held_from_ticker, Bool, false, "Leave the acts on hold off /scroll (otherwise they follow the rotation under the held label).";
+    HidePastEndFromTicker => ticker.hide_past_end_from_ticker, Bool, false, "Leave acts that won't finish before kroak-time-pro's end time off /scroll.";
+    HidePastEndOnDashboard => ticker.hide_past_end_on_dashboard, Bool, false, "Leave acts that won't finish before kroak-time-pro's end time off the dashboard (/).";
     EmptyNextText => ticker.empty_next_text, Text, false, "NEXT placeholder text shown when the rotation is empty.";
     EmptyThenText => ticker.empty_then_text, List, false, "THEN placeholder entries shown when the rotation is empty — the call to action, e.g. \"Just fill out a slip\" or \"Scan the QR code\".";
     ShowRequestButton => ticker.show_request_button, Bool, false, "Show the \"Request your song\" button at the top of the dashboard (/), linking to request_button_url.";
@@ -236,6 +238,8 @@ const TABS: [Tab; 4] = [
             F(Key::SingerCount, None),
             F(Key::ShowHeldOnDashboard, None),
             F(Key::OmitHeldFromTicker, None),
+            F(Key::HidePastEndFromTicker, None),
+            F(Key::HidePastEndOnDashboard, None),
             F(Key::QiEveryN, Some("queue_banner_every")),
             F(Key::StEnabled, Some("sing_times")),
             F(Key::StPerSinger, Some("per_singer_times")),

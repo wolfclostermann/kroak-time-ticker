@@ -23,7 +23,7 @@ pub struct Singer {
     pub sings_at: Option<i64>,
     /// kroak-time-pro: this act won't finish its next song before the night's
     /// end time. `false` with no end time set, and absent from kroak-time,
-    /// which doesn't send it. /scroll leaves these acts out.
+    /// which doesn't send it. See `hide_past_end_*` in `[ticker]`.
     #[serde(default)]
     pub past_end_time: bool,
 }

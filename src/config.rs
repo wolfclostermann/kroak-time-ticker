@@ -81,6 +81,16 @@ pub struct TickerConfig {
     #[serde(default)]
     pub omit_held_from_ticker: bool,
 
+    /// Leave acts kroak-time-pro marks `past_end_time` (they won't finish
+    /// their next song before the night's end time) off the /scroll ticker.
+    /// Default true.
+    #[serde(default = "default_true")]
+    pub hide_past_end_from_ticker: bool,
+
+    /// Leave those acts off the dashboard (/) too. Default false.
+    #[serde(default)]
+    pub hide_past_end_on_dashboard: bool,
+
     /// "NEXT" text shown when there is no one in the rotation.
     #[serde(default = "default_empty_next_text")]
     pub empty_next_text: String,
@@ -166,6 +176,8 @@ impl Default for TickerConfig {
             show_empty_singers: false,
             show_held_on_dashboard: true,
             omit_held_from_ticker: false,
+            hide_past_end_from_ticker: true,
+            hide_past_end_on_dashboard: false,
             empty_next_text: default_empty_next_text(),
             empty_then_text: default_empty_then_text(),
             show_request_button: default_true(),
@@ -608,6 +620,9 @@ const CONFIG_HEADER: &str = r##"# kroak-time-ticker configuration
 #                             # rotation table.
 # omit_held_from_ticker = false # Leave the acts on hold off /scroll. Default false shows them
 #                             # after the rotation, under [scroll].label_held.
+# hide_past_end_from_ticker = true # Leave acts that won't finish before kroak-time-pro's
+#                             # end time off /scroll (NEXT, THEN and ON HOLD).
+# hide_past_end_on_dashboard = false # Leave them off the dashboard (/) as well.
 # empty_next_text = "Your Name Could Be Here"   # NEXT placeholder shown when rotation is empty.
 # empty_then_text = ["Just scan the QR code", "Or Fill Out A Slip"]   # THEN placeholder entries.
 # show_request_button = true # Show the "Request your song" button at the top of the
