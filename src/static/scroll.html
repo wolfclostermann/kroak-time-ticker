@@ -235,10 +235,14 @@
   // their own label; '' with none, or with [ticker].omit_held_from_ticker on.
   // Names already shown (NOW / NEXT: the held act singing by hand, or the
   // one coming back next) are left out.
+  // An act kroak-time-pro marks past the night's end time, when
+  // [ticker].hide_past_end_from_ticker (default on) leaves those out.
+  const pastEnd = r => TICKER_CFG.hide_past_end_from_ticker !== false && !!r.past_end_time;
+
   function heldSegHtml(s, skipNames) {
     if (TICKER_CFG.omit_held_from_ticker) return '';
     const held = ((s && s.waiting) || [])
-      .filter(r => !skipNames.has(r.name) && !r.past_end_time && (TICKER_CFG.show_empty_singers || r.next_song_title));
+      .filter(r => !skipNames.has(r.name) && !pastEnd(r) && (TICKER_CFG.show_empty_singers || r.next_song_title));
     if (held.length === 0) return '';
     const entries = held.map(r => {
       let html = `${singTimeHtml(r, TICKER_CFG.sing_time)}<span class="up-singer">${esc(r.name)}</span>`;
@@ -282,7 +286,7 @@
     const nextSinger = (s.is_playing ? s.next_up : s.current_singer);
     // Acts kroak-time-pro marks past_end_time won't sing before the night's
     // end time, so they're left off the ticker (NEXT, THEN and ON HOLD).
-    const nextShown  = nextSinger && !skipNames.has(nextSinger.name) && !nextSinger.past_end_time && (TICKER_CFG.show_empty_singers || nextSinger.next_song_title)
+    const nextShown  = nextSinger && !skipNames.has(nextSinger.name) && !pastEnd(nextSinger) && (TICKER_CFG.show_empty_singers || nextSinger.next_song_title)
       ? nextSinger
       : null;
     if (nextShown) skipNames.add(nextShown.name);
@@ -291,7 +295,7 @@
     // truth; 0 there means unlimited. TICKER_CFG.singer_count is a local override
     // that only applies when set >0, to show fewer than kroak-time reports.
     // TICKER_CFG.show_all_singers overrides both and always shows everyone.
-    const rest  = s.rotation.filter(r => !skipNames.has(r.name) && !r.past_end_time && (TICKER_CFG.show_empty_singers || r.next_song_title));
+    const rest  = s.rotation.filter(r => !skipNames.has(r.name) && !pastEnd(r) && (TICKER_CFG.show_empty_singers || r.next_song_title));
     const effectiveCount = TICKER_CFG.show_all_singers
       ? 0
       : (TICKER_CFG.singer_count > 0 ? TICKER_CFG.singer_count : (s.singer_count || 0));

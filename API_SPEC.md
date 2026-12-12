@@ -97,7 +97,7 @@ No authentication. No query parameters. Always returns JSON.
 | `is_waiting` | boolean | `true` for the entries in `waiting`. This ticker doesn't read it: it goes by which list a singer is in. |
 | `sings_in_secs` | integer \| null | Estimated seconds from now until this singer next starts singing. `0` for the singer performing now (or, between songs, the singer at the top of the rotation). `null` when kroak-time has rotation timing switched off, when the singer was skipped as empty, or from an older kroak-time that doesn't send the field. |
 | `sings_at` | integer \| null | The same estimate as a Unix timestamp (UTC epoch seconds): snapshot time + `sings_in_secs`. `null` whenever `sings_in_secs` is `null`. |
-| `past_end_time` | boolean | Optional (kroak-time-pro only). `true` when this act won't finish its next song before the night's end time. `false` or absent with no end time set. The ticker (/scroll) leaves these acts out of NEXT, THEN and ON HOLD; the dashboard (/) still lists them. |
+| `past_end_time` | boolean | Optional (kroak-time-pro only). `true` when this act won't finish its next song before the night's end time. `false` or absent with no end time set. The ticker (/scroll) leaves these acts out of NEXT, THEN and ON HOLD (`[ticker].hide_past_end_from_ticker`, default on); the dashboard (/) does too with `[ticker].hide_past_end_on_dashboard` (default off). |
 
 Both fields are raw values; this ticker owns formatting and display (see
 `[ticker.sing_time]` in `kroak-time-ticker.toml`).

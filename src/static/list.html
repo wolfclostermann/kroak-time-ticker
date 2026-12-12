@@ -865,20 +865,26 @@
       // When playing: current_singer is "Now Singing", next_up is "Up Next".
       // Between songs: current_singer (top of rotation) is "Up Next", "Now Singing" is empty.
       const nowSinger  = s.is_playing ? s.current_singer : null;
-      const nextSinger = s.is_playing ? s.next_up : s.current_singer;
+      let   nextSinger = s.is_playing ? s.next_up : s.current_singer;
       syncProgress(s, nowSinger);
 
       const nowName  = nowSinger?.name;
       const nextName = nextSinger?.name;
 
-      const rotation = TICKER_CFG.show_empty_singers
+      // Acts kroak-time-pro marks past the night's end time, left out when
+      // [ticker].hide_past_end_on_dashboard is on (never the one on stage).
+      const pastEnd = r => TICKER_CFG.hide_past_end_on_dashboard === true && !!r.past_end_time && r.name !== nowName;
+      if (nextSinger && pastEnd(nextSinger)) nextSinger = null;
+
+      const rotation = (TICKER_CFG.show_empty_singers
         ? (s.rotation || [])
-        : (s.rotation || []).filter(r => r.next_song_title || r.name === nowName || r.name === nextName);
+        : (s.rotation || []).filter(r => r.next_song_title || r.name === nowName || r.name === nextName))
+        .filter(r => !pastEnd(r));
 
       // Acts on hold (kroak-time's `waiting` list), listed after the rotation.
       // The one singing by hand is already on the Now Singing card.
       const held = TICKER_CFG.show_held_on_dashboard === false ? [] : (s.waiting || [])
-        .filter(r => r.name !== nowName && (TICKER_CFG.show_empty_singers || r.next_song_title));
+        .filter(r => r.name !== nowName && !pastEnd(r) && (TICKER_CFG.show_empty_singers || r.next_song_title));
 
       const tbody = document.getElementById('tbody');
 
