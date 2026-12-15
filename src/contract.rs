@@ -45,6 +45,8 @@ const SEMANTIC_FIELDS: &[&str] = &[
 #[derive(Deserialize)]
 struct ContractDoc {
     schema_version: u32,
+    /// The source's id; kroak-time-pro reports request statuses under it.
+    id: Option<String>,
     #[serde(default)]
     config: BTreeMap<String, toml::Value>,
     operations: Operations,
@@ -118,6 +120,9 @@ struct Op {
 #[derive(Debug)]
 pub struct Contract {
     pub listen: SocketAddr,
+    /// The definition's `id`: the `source` kroak-time-pro lists these
+    /// requests under in `/api/state`'s `requests`.
+    pub source_id: String,
     ops: Vec<Op>,
     requested_by_first: String,
     requested_by_last: String,
@@ -208,6 +213,10 @@ pub fn parse(text: &str) -> Result<Contract> {
 
     Ok(Contract {
         listen,
+        source_id: doc
+            .id
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| crate::requests::DEFAULT_SOURCE_ID.into()),
         ops,
         requested_by_first: cfg_str("requested_by_first_name").unwrap_or_else(|| "{device_code}".into()),
         requested_by_last: cfg_str("requested_by_last_name").unwrap_or_else(|| "{comment}".into()),
@@ -499,6 +508,7 @@ mod tests {
     fn builtin_contract_round_trip() {
         let c = parse(BUILTIN_CONTRACT).unwrap();
         assert_eq!(c.listen, "127.0.0.1:8767".parse().unwrap());
+        assert_eq!(c.source_id, crate::requests::DEFAULT_SOURCE_ID);
         let s = RequestStore::in_memory();
 
         let serial0 = call(&c, &s, json!({"command": "getSerial"}))["serial"].as_i64().unwrap();

@@ -476,7 +476,11 @@
   .my-req-stage.up_next,
   .my-req-stage.on_now    { color: var(--now-color); }
   .my-req-stage.on_now    { background: var(--now-color); color: var(--bg); border-color: var(--now-color); }
-  .my-reqs li.sung        { opacity: 0.55; }
+  .my-reqs li.sung,
+  .my-reqs li.deleted,
+  .my-reqs li.dismissed   { opacity: 0.55; }
+  .my-req-swap { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
+  .my-req-swap .who { color: var(--muted); }
   .my-req-host {
     position: relative;
     margin-top: 6px;
@@ -1353,6 +1357,8 @@
         case 'up_next':   return 'Up next!' + aboutMins(r.sings_in_secs);
         case 'on_now':    return 'On stage now';
         case 'sung':      return 'Sung — thanks!';
+        case 'deleted':   return 'Off the list';
+        case 'dismissed': return 'Not this one';
         default:          return '';
       }
     }
@@ -1373,8 +1379,9 @@
     }
     toggleEl.addEventListener('click', () => setCollapsed(!collapsed));
 
-    // A song can be removed until it's on stage.
-    const CANCELLABLE = new Set(['sent', 'with_host', 'queued', 'on_hold', 'up_next']);
+    // A song can be removed until it's on stage; one the host turned down or
+    // took off the list, just to clear it away.
+    const CANCELLABLE = new Set(['sent', 'with_host', 'queued', 'on_hold', 'up_next', 'deleted', 'dismissed']);
 
     let lastMine = '';
     function renderMine(reqs) {
@@ -1398,11 +1405,15 @@
         const x = CANCELLABLE.has(r.stage)
           ? `<button type="button" class="my-req-x" data-cancel="${r.request_id}" data-title="${esc(r.title)}" aria-label="Remove ${esc(r.title)}">×</button>`
           : '';
+        // The host queued another song for it (a swap, another copy).
+        const swap = r.queued_title
+          ? `<div class="my-req-swap">The host queued: ${esc(r.queued_title)}${r.queued_artist ? ` <span class="who">· ${esc(r.queued_artist)}</span>` : ''}</div>`
+          : '';
         return `<li class="${esc(r.stage)}">
           <div class="my-req-row">
             <span class="my-req-song">${song} <span class="who">for ${esc(r.singer)}</span></span>
             <span class="my-req-stage ${esc(r.stage)}">${esc(stageText(r))}</span>${x}
-          </div>${host}</li>`;
+          </div>${swap}${host}</li>`;
       }).join('');
       if (fresh) {
         try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenMsgs)); } catch (_) {}
