@@ -458,8 +458,9 @@ pub struct RequestsConfig {
     pub max_pending_per_device: usize,
 
     /// Show an optional free-text "Comment" box on the request form. The
-    /// comment reaches kroak-time through the contract's `{comment}`
-    /// placeholder (by default, in the "requested by" column).
+    /// comment is sent in a `comment` field of its own, which kroak-time-pro
+    /// reads, and through the contract's `{comment}` placeholder (by default,
+    /// in kroak-time's "requested by" column).
     #[serde(default = "default_true")]
     pub comment_field: bool,
 
