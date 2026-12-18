@@ -60,6 +60,59 @@ pub struct KaraokeState {
     /// kroak-time, which the dashboard reads as 1.0.
     #[serde(default)]
     pub playback_rate: Option<f64>,
+    /// kroak-time-pro: what became of each song request, by the request
+    /// source's own id (Q6). Empty from kroak-time and older kroak-time-pro
+    /// builds, which don't send it; the ticker then matches by name and title.
+    /// Read by the request store only, so not passed on in `/api/state`.
+    #[serde(default, skip_serializing)]
+    pub requests: Vec<RequestStatus>,
+    /// kroak-time-pro: moves whenever its `/api/catalog` changes (L9); `0`
+    /// before its library's first list, absent from kroak-time. Read only by
+    /// the poll loop, so not passed on.
+    #[serde(default, skip_serializing)]
+    pub catalog_serial: Option<u64>,
+}
+
+/// One entry of kroak-time-pro's `requests` array (its docs/API.md).
+#[derive(Debug, Deserialize, Clone, PartialEq)]
+pub struct RequestStatus {
+    /// The request source's `id` from its definition file; this ticker's
+    /// built-in contract says `kroak-time-ticker`.
+    pub source: String,
+    pub request_id: i64,
+    pub status: HostStatus,
+    /// The act's public name, as in `rotation`. `null` while pending or
+    /// dismissed.
+    #[serde(default)]
+    pub act: Option<String>,
+    /// The song actually queued for it, with the library's names.
+    #[serde(default)]
+    pub artist: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Only while queued, and only when it's the act's next song.
+    #[serde(default)]
+    pub sings_in_secs: Option<i64>,
+}
+
+/// kroak-time-pro's `status` for a request.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HostStatus {
+    /// In its Requests pane, nothing done with it yet.
+    Pending,
+    /// A song added for it waits in an act's list (also a held act's).
+    Queued,
+    /// Its song is loaded, playing or paused.
+    OnStage,
+    Sung,
+    /// Its song was deleted unplayed (or its act left the rotation).
+    Deleted,
+    /// The host turned it down without adding a song.
+    Dismissed,
+    /// A status this build doesn't know: falls back to title matching.
+    #[serde(other)]
+    Unknown,
 }
 
 pub async fn fetch_state(upstream_url: &str) -> Result<KaraokeState> {

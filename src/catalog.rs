@@ -5,7 +5,10 @@
 //! - a `.csv` / `.tsv` / `.txt` file with an `artist` and a `title` column
 //!   (header row required; extra columns are ignored — see CATALOG_FORMAT.md),
 //! - a `.json` file: an array of `{"artist": "...", "title": "..."}` objects,
-//! - kroak-time's own `catalog.redb`.
+//! - kroak-time's own `catalog.redb`,
+//! - kroak-time-pro's catalogue URL (`http://127.0.0.1:8765/api/catalog`):
+//!   fetched whenever the `catalog_serial` in the `/api/state` the ticker
+//!   polls moves (see [`CatalogStore::follow`]), not by file time.
 //!
 //! redb takes an exclusive lock on the database while kroak-time has it open
 //! (a mandatory whole-file lock on Windows, so it can't even be copied), so
@@ -27,7 +30,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 /// Where a successful load is cached, so the catalog survives kroak-time
 /// holding its database locked across a ticker restart.
@@ -54,6 +57,29 @@ struct Inner {
     /// the file has changed again.
     attempted: Option<(PathBuf, Option<SystemTime>)>,
     last_error: Option<String>,
+    /// For a URL catalog: where the last fetch got to.
+    remote: Remote,
+}
+
+/// Following kroak-time-pro's `/api/catalog` (L9).
+#[derive(Default)]
+struct Remote {
+    /// The URL and `catalog_serial` the list served was fetched (or
+    /// revalidated) with.
+    fetched: Option<(String, u64)>,
+    /// That response's `ETag`, sent back as `If-None-Match`.
+    etag: Option<String>,
+    /// The last failed try, so a failing fetch isn't repeated on every poll.
+    failed: Option<(String, u64, Instant)>,
+}
+
+/// How long after a failed fetch the same serial is tried again.
+const RETRY_AFTER: Duration = Duration::from_secs(15);
+
+/// `catalog_path` is kroak-time-pro's catalogue URL rather than a file.
+pub fn is_url(configured: &str) -> bool {
+    let s = configured.trim();
+    s.starts_with("http://") || s.starts_with("https://")
 }
 
 #[derive(Clone, Default)]
@@ -82,6 +108,19 @@ impl CatalogStore {
     /// read (typically: kroak-time has its redb open).
     pub fn refresh(&self, configured_path: &str) {
         let _guard = self.loading.lock().unwrap();
+
+        if is_url(configured_path) {
+            // Fetched by `follow` as kroak-time-pro's serial moves; until the
+            // first fetch, the last list cached.
+            let mut inner = self.inner.write().unwrap();
+            if inner.served.is_none() {
+                inner.served = load_cache().map(Arc::new);
+                if inner.last_error.is_none() {
+                    inner.last_error = Some(format!("{configured_path}: not fetched yet (waiting for kroak-time-pro's catalog_serial)"));
+                }
+            }
+            return;
+        }
 
         let Some(path) = resolve_path(configured_path) else {
             let mut inner = self.inner.write().unwrap();
@@ -120,6 +159,91 @@ impl CatalogStore {
             }
         }
     }
+}
+
+impl CatalogStore {
+    /// For a `catalog_path` URL (kroak-time-pro's `/api/catalog`): fetches the
+    /// list when `serial` (its `/api/state`'s `catalog_serial`) differs from
+    /// the one last fetched with — a lower one too, as it starts again at
+    /// each launch — sending the last `ETag` so an unchanged list costs a
+    /// `304`. `0` or no serial means no list to fetch yet. On any failure
+    /// (a `503` before its library's first list, kroak-time-pro closed) the
+    /// list already served is kept, and the fetch is tried again after
+    /// `RETRY_AFTER`.
+    pub async fn follow(&self, client: &reqwest::Client, url: &str, serial: Option<u64>) {
+        let url = url.trim();
+        let Some(serial) = serial.filter(|&s| s != 0) else { return };
+        let etag = {
+            let inner = self.inner.read().unwrap();
+            let r = &inner.remote;
+            if r.fetched.as_ref().is_some_and(|(u, s)| u == url && *s == serial) {
+                return;
+            }
+            if r.failed.as_ref().is_some_and(|(u, s, at)| u == url && *s == serial && at.elapsed() < RETRY_AFTER) {
+                return;
+            }
+            // An ETag from another URL means nothing here.
+            r.fetched.as_ref().filter(|(u, _)| u == url).and(r.etag.clone())
+        };
+
+        match fetch(client, url, etag.as_deref()).await {
+            Ok(Fetched::NotModified) => {
+                tracing::debug!("Catalog at {url} unchanged (serial {serial})");
+                let mut inner = self.inner.write().unwrap();
+                inner.remote.fetched = Some((url.to_string(), serial));
+                inner.remote.failed = None;
+            }
+            Ok(Fetched::List { songs, etag }) => {
+                let songs = tokio::task::spawn_blocking(move || {
+                    let songs = normalize(songs);
+                    save_cache(&songs);
+                    songs
+                })
+                .await
+                .unwrap_or_default();
+                tracing::info!("Loaded {} catalog songs from {url} (serial {serial})", songs.len());
+                let served = serve(&songs);
+                let mut inner = self.inner.write().unwrap();
+                inner.served = Some(Arc::new(served));
+                inner.last_error = None;
+                inner.remote = Remote { fetched: Some((url.to_string(), serial)), etag, failed: None };
+            }
+            Err(e) => {
+                let msg = format!("{url}: {e:#}");
+                tracing::warn!("Catalog fetch failed (keeping the list there is): {msg}");
+                let mut inner = self.inner.write().unwrap();
+                inner.last_error = Some(msg);
+                inner.remote.failed = Some((url.to_string(), serial, Instant::now()));
+            }
+        }
+    }
+}
+
+enum Fetched {
+    NotModified,
+    List { songs: Vec<Song>, etag: Option<String> },
+}
+
+async fn fetch(client: &reqwest::Client, url: &str, etag: Option<&str>) -> Result<Fetched> {
+    let mut req = client.get(url);
+    if let Some(etag) = etag {
+        req = req.header(reqwest::header::IF_NONE_MATCH, etag);
+    }
+    let resp = req.send().await?;
+    if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+        return Ok(Fetched::NotModified);
+    }
+    if !resp.status().is_success() {
+        bail!("HTTP {}", resp.status());
+    }
+    let etag = resp
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let body = resp.bytes().await?;
+    let songs = parse_json(&body)?;
+    Ok(Fetched::List { songs, etag })
 }
 
 /// `configured` if non-empty, else kroak-time's default catalog location
@@ -228,8 +352,12 @@ fn load_delimited(path: &Path, delimiter: u8) -> Result<Vec<Song>> {
 }
 
 fn load_json(path: &Path) -> Result<Vec<Song>> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    serde_json::from_str(&text).context("expected a JSON array of {\"artist\": ..., \"title\": ...} objects")
+    let text = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    parse_json(&text)
+}
+
+fn parse_json(bytes: &[u8]) -> Result<Vec<Song>> {
+    serde_json::from_slice(bytes).context("expected a JSON array of {\"artist\": ..., \"title\": ...} objects")
 }
 
 /// Prefix of kroak-time's `KaraokeSong` (src/domain/song.rs), bincode-encoded
@@ -389,6 +517,85 @@ mod tests {
         let songs = load(Path::new(&path)).unwrap();
         assert!(!songs.is_empty());
         eprintln!("{} songs; first: {:?}; last: {:?}", songs.len(), songs.first(), songs.last());
+    }
+
+    /// A stand-in for kroak-time-pro's `/api/catalog`: `503` until `list` is
+    /// set, then the list with an ETag, and `304` for a matching
+    /// `If-None-Match`. Counts the requests.
+    async fn fake_pro(list: Arc<RwLock<Option<&'static str>>>, hits: Arc<std::sync::atomic::AtomicUsize>) -> String {
+        use axum::http::{header, HeaderMap, StatusCode};
+        use axum::response::IntoResponse;
+        let app = axum::Router::new().route(
+            "/api/catalog",
+            axum::routing::get(move |headers: HeaderMap| {
+                let list = *list.read().unwrap();
+                hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move {
+                    let Some(body) = list else { return StatusCode::SERVICE_UNAVAILABLE.into_response() };
+                    let etag = format!("\"{}\"", body.len());
+                    if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(etag.as_str()) {
+                        return StatusCode::NOT_MODIFIED.into_response();
+                    }
+                    ([(header::ETAG, etag)], body).into_response()
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}/api/catalog")
+    }
+
+    fn titles(store: &CatalogStore) -> serde_json::Value {
+        let served = store.current().expect("a list served");
+        serde_json::from_slice::<serde_json::Value>(&served.json).unwrap()["songs"].clone()
+    }
+
+    #[tokio::test]
+    async fn follows_kroak_time_pros_catalog_serial() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let list = Arc::new(RwLock::new(None));
+        let hits = Arc::new(AtomicUsize::new(0));
+        let url = fake_pro(list.clone(), hits.clone()).await;
+        let client = reqwest::Client::new();
+        let store = CatalogStore::new();
+
+        // No serial, or 0 (no list yet there): nothing fetched.
+        store.follow(&client, &url, None).await;
+        store.follow(&client, &url, Some(0)).await;
+        assert_eq!(hits.load(SeqCst), 0);
+
+        // 503: nothing served, and not retried at once.
+        store.follow(&client, &url, Some(1)).await;
+        store.follow(&client, &url, Some(1)).await;
+        assert_eq!(hits.load(SeqCst), 1);
+        assert!(store.current().is_none());
+        assert!(store.last_error().is_some());
+
+        // The serial moves: fetched, normalised.
+        *list.write().unwrap() = Some(r#"[{"artist":"Oasis","title":"Wonderwall"},{"artist":"oasis","title":"wonderwall"}]"#);
+        store.follow(&client, &url, Some(2)).await;
+        assert_eq!(titles(&store), serde_json::json!([[0, "Wonderwall"]]));
+        // Same serial: no request at all.
+        store.follow(&client, &url, Some(2)).await;
+        assert_eq!(hits.load(SeqCst), 2);
+
+        // kroak-time-pro restarted (a lower serial), same list: a 304 keeps it.
+        store.follow(&client, &url, Some(1)).await;
+        assert_eq!(hits.load(SeqCst), 3);
+        assert_eq!(titles(&store), serde_json::json!([[0, "Wonderwall"]]));
+
+        // A failure keeps the list there is.
+        *list.write().unwrap() = None;
+        store.follow(&client, &url, Some(5)).await;
+        assert_eq!(titles(&store), serde_json::json!([[0, "Wonderwall"]]));
+    }
+
+    #[test]
+    fn urls_are_told_from_files() {
+        assert!(is_url(" http://127.0.0.1:8765/api/catalog"));
+        assert!(!is_url("C:/karaoke/catalog.csv"));
+        assert!(!is_url(""));
     }
 
     #[test]
