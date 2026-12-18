@@ -198,7 +198,7 @@ define_fields! {
     RqCatalog => requests.catalog_path, Text, false, "Song catalog: .csv/.tsv/.txt with artist + title columns, .json, kroak-time's catalog.redb, or kroak-time-pro's http://127.0.0.1:8765/api/catalog. Blank = kroak-time's default catalog.redb.";
     RqContract => requests.contract_path, Text, true, "kroak-time request-source definition describing the API served to kroak-time. Copy the same file into kroak-time's request-sources folder.";
     RqMaxPending => requests.max_pending_per_device, Num, false, "Most waiting requests one phone can have at once. 0 = unlimited.";
-    RqComment => requests.comment_field, Bool, false, "Show an optional free-text \"Comment\" box on the request form. Sent to kroak-time via the contract's {comment} placeholder.";
+    RqComment => requests.comment_field, Bool, false, "Show an optional free-text \"Comment\" box on the request form. Sent in the request's comment field (kroak-time-pro) and via the contract's {comment} placeholder (kroak-time).";
     RqDupWindow => requests.duplicate_window_minutes, Num, false, "Minutes during which the same song is refused from the same phone or singer name (the singer is told it already reached you). Once sung, it can be requested again. 0 = allow repeats.";
     RqReplies => requests.host_replies, List, false, "Ready-made messages to singers. In the message box (m, pick a request, Enter) F1, F2, ... fill one in, in this order, and Tab cycles through them all. Up to 200 characters each.";
 }

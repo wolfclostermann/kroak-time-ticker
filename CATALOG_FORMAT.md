@@ -89,7 +89,11 @@ again so both sides agree. The ticker reads it like this:
 - Responses are built at the `extract` paths.
 - `[config] requested_by_first_name` / `requested_by_last_name` set what kroak-time shows
   as "requested by". Placeholders: `{device_code}`, `{device_id}`, `{fingerprint}`,
-  `{singer}`. The default is `Phone K3F9`.
+  `{singer}`, `{comment}`. The default is the device code, then the comment.
+- The comment also goes out in a field of its own, which kroak-time-pro reads: the key
+  `comment` in each item, or the path given for `comment` under
+  `[operations.fetch.extract.fields]`. Don't add that line if the old kroak-time uses the
+  file: it refuses a definition naming a field it doesn't know, but ignores the extra key.
 
 ## 3. Identifying phones
 
