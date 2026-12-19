@@ -88,18 +88,31 @@ pub async fn run(
     // upstream URL and interval from the shared config every cycle. Each
     // state also goes to the request store, so singers can follow their
     // requests into the rotation and onto the stage.
+    // With `catalog_path` set to kroak-time-pro's catalogue URL, the same
+    // loop also fetches the catalogue whenever its `catalog_serial` moves.
+    let catalog = CatalogStore::new();
     let poll_shared = shared.clone();
     let poll_cfg = cfg.clone();
     let poll_store = request_store.clone();
+    let poll_catalog = catalog.clone();
 
     tokio::spawn(async move {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .unwrap_or_default();
         loop {
-            let (upstream_url, interval_ms) = {
+            let (upstream_url, interval_ms, catalog_url) = {
                 let cfg = poll_cfg.read().unwrap();
-                (cfg.ticker.upstream_url.clone(), cfg.ticker.poll_interval_ms)
+                let r = &cfg.requests;
+                let catalog_url = (r.enabled && crate::catalog::is_url(&r.catalog_path)).then(|| r.catalog_path.clone());
+                (cfg.ticker.upstream_url.clone(), cfg.ticker.poll_interval_ms, catalog_url)
             };
             match fetch_state(&upstream_url).await {
                 Ok(state) => {
+                    if let Some(url) = catalog_url {
+                        poll_catalog.follow(&client, &url, state.catalog_serial).await;
+                    }
                     poll_store.observe(state.clone());
                     *poll_shared.write().unwrap() = Some(state);
                 }
@@ -115,7 +128,6 @@ pub async fn run(
     // before the first singer opens the form), and the contract-driven
     // server kroak-time polls. Like `server.*`, whether that server runs is
     // decided once at startup.
-    let catalog = CatalogStore::new();
     let request_server = if startup.requests.enabled {
         let warm = catalog.clone();
         let catalog_path = startup.requests.catalog_path.clone();
@@ -125,6 +137,7 @@ pub async fn run(
         match contract::ensure_contract_file(&contract_path).and_then(|_| contract::load(&contract_path)) {
             Ok(c) => {
                 let addr = c.listen;
+                request_store.set_source(&c.source_id);
                 let store = request_store.clone();
                 tokio::spawn(async move {
                     if let Err(e) = contract::run_server(c, store).await {

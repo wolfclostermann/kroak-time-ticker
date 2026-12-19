@@ -4,6 +4,20 @@ kroak-time-ticker polls this endpoint every 1500 ms to drive its OBS overlays. I
 
 ---
 
+## What's new — request status by id and the catalogue (kroak-time-pro Q6, L9)
+
+kroak-time-pro adds two top-level fields, both optional and read only by this ticker (they
+aren't passed on in its own `/api/state`):
+
+- `requests`: each song request's status by `request_id`. A phone follows the song the host
+  actually queued (a swap, another copy) instead of matching titles, and learns when it was
+  deleted or dismissed.
+- `catalog_serial`: moves when kroak-time-pro's `GET /api/catalog` changes. Set
+  `[requests] catalog_path = "http://127.0.0.1:8765/api/catalog"` and the request form searches
+  kroak-time-pro's library, refetched only when the serial moves.
+
+---
+
 ## What's new — held acts (kroak-time-pro hold-acts release)
 
 The response gains `waiting`: the acts on hold, in hold order, each a Singer object with
@@ -69,6 +83,8 @@ No authentication. No query parameters. Always returns JSON.
 | `queue_duration_secs` | integer | Raw estimated seconds for the full rotation to complete (sum of each singer's next queued song duration plus the gap between singers). This is deliberately unformatted — the ticker owns all display decisions (whether/when to show it, precise vs. rounded phrasing, legend text). See the `[ticker.queue_info]` section of `kroak-time-ticker.toml`. |
 | `song_position_ms` | integer \| null | Optional. How far into the song on stage playback is, in milliseconds of *song time*. `null` (or absent, from an older kroak-time) while idle, and for the first moment of a song before the player reports a position. Up to about 1 s old; the dashboard counts forward locally between polls at `playback_rate`. Shown under the current singer when `[ticker].show_song_progress` is on. |
 | `song_duration_ms` | integer \| null | Optional. Length of the song on stage, in milliseconds of song time. Present or `null` together with `song_position_ms`. |
+| `requests` | object[] | Optional (kroak-time-pro only). What became of each song request, by the request source's own id: `source`, `request_id`, `status` (`pending` / `queued` / `on_stage` / `sung` / `deleted` / `dismissed`), `act`, `artist` / `title` (the song actually queued), `sings_in_secs` / `sings_at`. Spec: kroak-time-pro `docs/API.md`. The ticker reads the entries whose `source` is its contract's `id` and follows each phone request by them. It matches by singer name and `next_song_title` only for requests not listed (and against kroak-time, which doesn't send this). Not passed on in the ticker's own `/api/state`. |
+| `catalog_serial` | integer | Optional (kroak-time-pro only). Moves whenever kroak-time-pro's `/api/catalog` changes; `0` before its first list. With `[requests] catalog_path` set to that URL, the ticker fetches the catalogue when this changes. Not passed on. |
 | `playback_rate` | number \| null | Optional. Tempo of the song on stage: `1.0` = normal, `0.9` = 90 %, range `0.5`–`1.5`; can change mid-song. `null` while idle; absent from an older kroak-time, which the dashboard reads as `1.0`. Song time runs this many times faster than real time, so the dashboard's remaining time is `(song_duration_ms - song_position_ms) / playback_rate`. A rate with a `null` position means the song has just started: the dashboard shows 0:00 against `current_singer.next_song_duration_ms`. |
 
 ---

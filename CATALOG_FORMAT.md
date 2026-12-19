@@ -14,6 +14,7 @@ Set `[requests] catalog_path` to one of these:
 | **TSV** (`.tsv`, or `.txt` whose header contains a tab) | The same, tab-separated. This is what "Save as → Text (tab delimited)" gives you from a spreadsheet. |
 | **JSON** (`.json`) | `[{"artist": "Kings of Leon", "title": "Sex on Fire"}, ...]` |
 | **kroak-time's database** (`.redb`) | Point it at kroak-time's `catalog.redb`. Songs marked bad or dropped are skipped. |
+| **kroak-time-pro's catalogue** (a URL) | `http://127.0.0.1:8765/api/catalog`. kroak-time-pro serves the requestable songs (present, not marked bad, source online). See below. |
 
 Minimal CSV:
 
@@ -42,6 +43,14 @@ takes kroak-time's lock. If even the copy fails (redb's Windows lock blocks all 
 the database is held open), the ticker serves the last good copy from `catalog-cache.json`.
 It tries again the next time the file changes.
 
+**kroak-time-pro's URL:** the ticker doesn't watch a file. It reads `catalog_serial` from the
+`/api/state` it already polls (`[ticker] upstream_url`). When that number changes, the ticker
+fetches the catalogue with `If-None-Match`. A lower number counts as a change, because
+kroak-time-pro starts counting again at each launch. A `304` keeps the list. While
+kroak-time-pro is closed, or answers `503` before its library's first list, the ticker keeps
+the last good list (after a ticker restart, `catalog-cache.json`). It retries a failed fetch
+every 15 s. Put the URL in `catalog_path` (with the TUI or the config file); no restart needed.
+
 The page never downloads the catalog during page load. It fetches `/api/catalog` (gzipped
 compact JSON, about 215 KB for about 19k songs) only after the page has loaded and the
 browser is idle, or straight away if the form is opened first. Repeat visits revalidate
@@ -60,6 +69,16 @@ request-source definition. **The same file configures both sides**:
 3. Requests now show up in kroak-time's Incoming panel. Adding or dismissing one removes it
    from the ticker.
 
+After that, a singer's phone follows each request ("With the DJ", "In the queue", "Up next",
+"On stage now", "Sung"). With **kroak-time-pro**, the ticker follows each request by its id,
+from the `requests` array in `/api/state`. The phone then also shows the song the host
+actually queued when it differs ("The host queued: …"). It shows "Off the list" when the host
+deletes that song unsung, and "Sorry, the DJ rejected this one. Try another!" when the host dismisses the request without
+adding a song. Neither blocks asking for the song again. kroak-time-pro reports the requests
+under the contract's `id` (`kroak-time-ticker` by default), so keep the two the same. With
+kroak-time, and older kroak-time-pro builds, the ticker matches by singer name and the
+act's next song title instead.
+
 If you edit the contract (port, paths, command names, field names), copy it to kroak-time
 again so both sides agree. The ticker reads it like this:
 - `[config].base_url` is where the ticker listens. Keep it on `127.0.0.1`: the protocol has
@@ -70,7 +89,11 @@ again so both sides agree. The ticker reads it like this:
 - Responses are built at the `extract` paths.
 - `[config] requested_by_first_name` / `requested_by_last_name` set what kroak-time shows
   as "requested by". Placeholders: `{device_code}`, `{device_id}`, `{fingerprint}`,
-  `{singer}`. The default is `Phone K3F9`.
+  `{singer}`, `{comment}`. The default is the device code, then the comment.
+- The comment also goes out in a field of its own, which kroak-time-pro reads: the key
+  `comment` in each item, or the path given for `comment` under
+  `[operations.fetch.extract.fields]`. Don't add that line if the old kroak-time uses the
+  file: it refuses a definition naming a field it doesn't know, but ignores the extra key.
 
 ## 3. Identifying phones
 

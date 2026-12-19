@@ -16,7 +16,8 @@
 //!   literal values wins.
 //! - `extract` paths say where to put things in the response: the serial at
 //!   `poll_guard.extract.value`, the request array at `fetch.extract.items`,
-//!   and each semantic field at its `fetch.extract.fields` path.
+//!   and each semantic field at its `fetch.extract.fields` path. A contract
+//!   that doesn't map `comment` still gets it, as an extra `comment` key.
 
 use crate::requests::{RequestStore, SongRequest};
 use anyhow::{bail, Context, Result};
@@ -30,7 +31,9 @@ use std::sync::Arc;
 
 pub const BUILTIN_CONTRACT: &str = include_str!("contracts/kroak-time-ticker-request-source.toml");
 
-/// kroak-time's semantic request fields (its `def::SEMANTIC_FIELDS`).
+/// The semantic request fields a contract may map: kroak-time-pro's list. The
+/// old kroak-time has the same ones except `comment`, and refuses a definition
+/// naming a field it doesn't know, so the built-in contract leaves it out.
 const SEMANTIC_FIELDS: &[&str] = &[
     "request_id",
     "singer",
@@ -40,11 +43,18 @@ const SEMANTIC_FIELDS: &[&str] = &[
     "request_time",
     "requested_by_first_name",
     "requested_by_last_name",
+    COMMENT,
 ];
+
+/// The comment's semantic field, and the item key it's sent under when the
+/// contract doesn't map it.
+const COMMENT: &str = "comment";
 
 #[derive(Deserialize)]
 struct ContractDoc {
     schema_version: u32,
+    /// The source's id; kroak-time-pro reports request statuses under it.
+    id: Option<String>,
     #[serde(default)]
     config: BTreeMap<String, toml::Value>,
     operations: Operations,
@@ -118,6 +128,9 @@ struct Op {
 #[derive(Debug)]
 pub struct Contract {
     pub listen: SocketAddr,
+    /// The definition's `id`: the `source` kroak-time-pro lists these
+    /// requests under in `/api/state`'s `requests`.
+    pub source_id: String,
     ops: Vec<Op>,
     requested_by_first: String,
     requested_by_last: String,
@@ -208,6 +221,10 @@ pub fn parse(text: &str) -> Result<Contract> {
 
     Ok(Contract {
         listen,
+        source_id: doc
+            .id
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| crate::requests::DEFAULT_SOURCE_ID.into()),
         ops,
         requested_by_first: cfg_str("requested_by_first_name").unwrap_or_else(|| "{device_code}".into()),
         requested_by_last: cfg_str("requested_by_last_name").unwrap_or_else(|| "{comment}".into()),
@@ -379,8 +396,24 @@ impl Contract {
             "request_time" => r.request_time.into(),
             "requested_by_first_name" => fill(&self.requested_by_first, r).into(),
             "requested_by_last_name" => fill(&self.requested_by_last, r).into(),
+            // As typed: no placeholders are filled in here.
+            COMMENT => r.comment.clone().into(),
             _ => Value::Null,
         }
+    }
+
+    /// One request as an item of the fetch response.
+    fn item(&self, op: &Op, r: &SongRequest) -> Value {
+        let mut item = Value::Object(Map::new());
+        for (semantic, p) in &op.fields {
+            set_path(&mut item, p, self.semantic_value(r, semantic));
+        }
+        // kroak-time ignores keys its definition doesn't map, so this is safe
+        // there. A contract using the key for something else keeps it.
+        if !op.fields.iter().any(|(semantic, _)| semantic == COMMENT) && item.get(COMMENT).is_none() {
+            set_path(&mut item, &[COMMENT.to_string()], self.semantic_value(r, COMMENT));
+        }
+        item
     }
 
     /// Answers one incoming call, or `None` if no operation matches it.
@@ -406,17 +439,7 @@ impl Contract {
         match op.kind {
             OpKind::PollGuard => set_path(&mut resp, op.out_path.as_ref().unwrap(), store.serial().into()),
             OpKind::Fetch => {
-                let items: Vec<Value> = store
-                    .list()
-                    .iter()
-                    .map(|r| {
-                        let mut item = Value::Object(Map::new());
-                        for (semantic, p) in &op.fields {
-                            set_path(&mut item, p, self.semantic_value(r, semantic));
-                        }
-                        item
-                    })
-                    .collect();
+                let items: Vec<Value> = store.list().iter().map(|r| self.item(op, r)).collect();
                 set_path(&mut resp, op.out_path.as_ref().unwrap(), Value::Array(items));
             }
             OpKind::Delete => {
@@ -499,6 +522,7 @@ mod tests {
     fn builtin_contract_round_trip() {
         let c = parse(BUILTIN_CONTRACT).unwrap();
         assert_eq!(c.listen, "127.0.0.1:8767".parse().unwrap());
+        assert_eq!(c.source_id, crate::requests::DEFAULT_SOURCE_ID);
         let s = RequestStore::in_memory();
 
         let serial0 = call(&c, &s, json!({"command": "getSerial"}))["serial"].as_i64().unwrap();
@@ -593,6 +617,42 @@ mod tests {
         assert_eq!(item["user_first_name"], r.device_code());
         // Placeholder-looking text inside the comment stays literal.
         assert_eq!(item["user_last_name"], "for {singer}'s birthday");
+    }
+
+    fn fetched_item(contract: &str, comment: &str) -> Value {
+        let c = parse(contract).unwrap();
+        let s = RequestStore::in_memory();
+        submit_with_comment(&s, "dev-a", comment);
+        call(&c, &s, json!({"command": "getRequests"}))["requests"][0].clone()
+    }
+
+    #[test]
+    fn comment_is_sent_without_being_mapped() {
+        // The old kroak-time refuses a definition that names `comment`.
+        assert!(!parse(BUILTIN_CONTRACT).unwrap().ops.iter().any(|o| o.fields.iter().any(|(f, _)| f == COMMENT)));
+        assert_eq!(fetched_item(BUILTIN_CONTRACT, "for {singer}'s birthday")["comment"], "for {singer}'s birthday");
+        assert_eq!(fetched_item(BUILTIN_CONTRACT, "")["comment"], "");
+    }
+
+    #[test]
+    fn contract_can_map_the_comment() {
+        let mapped = |path: &str| {
+            let line = "request_time = \"request_time\"";
+            assert!(BUILTIN_CONTRACT.contains(line));
+            BUILTIN_CONTRACT.replace(line, &format!("{line}\ncomment = \"{path}\""))
+        };
+        assert_eq!(fetched_item(&mapped("comment"), "for {singer}")["comment"], "for {singer}");
+        let item = fetched_item(&mapped("extra.note"), "for {singer}");
+        assert_eq!(item["extra"]["note"], "for {singer}");
+        assert!(item.get("comment").is_none());
+    }
+
+    #[test]
+    fn unmapped_comment_leaves_a_key_in_use_alone() {
+        let used = BUILTIN_CONTRACT.replace("\"user_first_name\"", "\"comment.by\"");
+        let item = fetched_item(&used, "hello");
+        assert!(item["comment"]["by"].is_string());
+        assert_eq!(item["comment"].as_object().unwrap().len(), 1);
     }
 
     #[test]

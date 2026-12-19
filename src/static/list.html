@@ -384,7 +384,21 @@
     font-size: 16px;
     cursor: pointer;
   }
-  .req-submit:disabled { opacity: 0.6; cursor: wait; }
+  .req-submit:disabled { opacity: 0.75; cursor: wait; }
+  .req-submit.sending::before {
+    content: "";
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    margin-right: 10px;
+    vertical-align: -3px;
+    border: 3px solid rgba(4, 23, 10, 0.25);
+    border-top-color: #04170a;
+    border-radius: 50%;
+    animation: req-spin 0.8s linear infinite;
+  }
+  @keyframes req-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .req-submit.sending::before { animation-duration: 3s; } }
   .req-close {
     background: none;
     color: var(--muted);
@@ -396,16 +410,76 @@
   }
 
   .req-msg { margin-top: 12px; font-size: 14px; min-height: 1em; }
-  .req-msg.ok  { color: var(--accent); font-weight: 600; }
   .req-msg.err { color: #e6a23c; }
+
+  /* ── "Your request is with the DJ": takes the form's place once one is sent ── */
+  .req-sent {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px 18px;
+    background: var(--accent);
+    color: #04170a;
+    border-radius: 12px;
+    padding: 20px;
+    margin: -8px 0 24px;
+    animation: sent-in 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both, sent-glow 2s ease-in-out 0.5s infinite;
+  }
+  .req-sent[hidden] { display: none; }
+  .req-sent:focus { outline: none; }
+  .req-sent::after { /* a sheen sweeping across */
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.4) 50%, transparent 65%);
+    transform: translateX(-100%);
+    animation: sent-sheen 3s ease-in-out 0.6s infinite;
+    pointer-events: none;
+  }
+  .req-sent-tick { flex: none; width: 52px; height: 52px; }
+  .req-sent-tick circle { fill: #04170a; }
+  .req-sent-tick path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 36;
+    animation: sent-tick 0.45s ease-out 0.35s both;
+  }
+  .req-sent-text { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+  .req-sent-head { font-size: 22px; font-weight: 800; line-height: 1.2; }
+  .req-sent-song { margin-top: 4px; font-size: 15px; font-weight: 600; }
+  .req-sent-again {
+    flex: 1 1 180px;
+    max-width: 100%;
+    background: #04170a;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 14px 18px;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  @keyframes sent-in    { from { opacity: 0; transform: scale(0.85); } }
+  @keyframes sent-glow  { 50% { box-shadow: 0 0 0 8px rgba(84, 176, 90, 0.25), 0 0 32px rgba(84, 176, 90, 0.55); } }
+  @keyframes sent-sheen { 60%, 100% { transform: translateX(100%); } }
+  @keyframes sent-tick  { from { stroke-dashoffset: 36; } to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .req-sent, .req-sent::after, .req-sent-tick path { animation: none; }
+  }
 
   /* ── "Your requests": this phone's requests tonight, where each has got to,
      and any message from the host ───────────────────────────────────────── */
   .my-reqs {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 14px 20px;
+    background: linear-gradient(rgba(84, 176, 90, 0.1), rgba(84, 176, 90, 0.1)), var(--surface);
+    border: 2px solid var(--accent);
+    border-radius: 12px;
+    padding: 16px 20px;
     margin: -8px 0 24px;
   }
   .my-reqs[hidden] { display: none; }
@@ -420,12 +494,21 @@
     padding: 0;
     cursor: pointer;
     font: inherit;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--muted);
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--text);
     text-align: left;
+  }
+  #my-reqs-count {
+    display: inline-block;
+    min-width: 26px;
+    margin-left: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #04170a;
+    font-size: 15px;
+    text-align: center;
   }
   .my-reqs-head > span:first-child { flex: 1; }
   .my-reqs-head[aria-expanded="true"] { margin-bottom: 6px; }
@@ -435,8 +518,8 @@
     background: var(--next-color);
     color: var(--bg);
     border-radius: 999px;
-    padding: 2px 8px;
-    letter-spacing: 0.04em;
+    padding: 3px 10px;
+    font-size: 13px;
   }
   .my-reqs-badge[hidden] { display: none; }
   .my-reqs ul[hidden] { display: none; }
@@ -456,15 +539,15 @@
   .my-req-x:hover, .my-req-x:focus-visible { background: var(--border); color: var(--text); }
   .my-req-x:disabled { opacity: 0.4; cursor: wait; }
   .my-reqs ul { list-style: none; }
-  .my-reqs li { padding: 8px 0; border-top: 1px solid var(--border); }
+  .my-reqs li { padding: 12px 0; border-top: 1px solid var(--border); }
   .my-reqs li:first-child { border-top: none; }
   .my-req-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .my-req-song { font-weight: 600; flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+  .my-req-song { font-size: 17px; font-weight: 700; flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
   .my-req-song .who { color: var(--muted); font-weight: 400; font-size: 13px; }
   .my-req-stage {
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 700;
-    padding: 2px 9px;
+    padding: 4px 12px;
     border-radius: 999px;
     border: 1px solid currentColor;
     white-space: nowrap;
@@ -476,7 +559,20 @@
   .my-req-stage.up_next,
   .my-req-stage.on_now    { color: var(--now-color); }
   .my-req-stage.on_now    { background: var(--now-color); color: var(--bg); border-color: var(--now-color); }
-  .my-reqs li.sung        { opacity: 0.55; }
+  .my-reqs li.sung,
+  .my-reqs li.deleted     { opacity: 0.55; }
+  .my-reqs li.dismissed .my-req-song { color: var(--muted); text-decoration: line-through; }
+  .my-req-rejected {
+    margin: 2px 0 0 18px;
+    color: #ff6b61;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .my-req-rejected.new { animation: rejected-in 0.8s ease-out 3; }
+  @keyframes rejected-in { 50% { opacity: 0.3; } }
+  @media (prefers-reduced-motion: reduce) { .my-req-rejected.new { animation: none; } }
+  .my-req-swap { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
+  .my-req-swap .who { color: var(--muted); }
   .my-req-host {
     position: relative;
     margin-top: 6px;
@@ -554,6 +650,16 @@
     </div>
     <p class="req-msg" id="req-msg" role="status" aria-live="polite"></p>
   </form>
+</section>
+
+<!-- Takes the form's (and the request button's) place once a request is in. -->
+<section class="req-sent" id="req-sent" tabindex="-1" aria-labelledby="req-sent-head" aria-describedby="req-sent-song" hidden>
+  <svg class="req-sent-tick" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26"/><path d="M15 27l8 8 15-17"/></svg>
+  <div class="req-sent-text">
+    <div class="req-sent-head" id="req-sent-head"></div>
+    <div class="req-sent-song" id="req-sent-song"></div>
+  </div>
+  <button type="button" class="req-sent-again" id="req-sent-again">Submit another</button>
 </section>
 
 <!-- This phone's requests tonight. Only shown once the phone has sent one. -->
@@ -1268,6 +1374,7 @@
 
     // ── Open / close ─────────────────────────────────────────────────────────
     function setOpen(open) {
+      if (open) hideSent();
       panel.hidden = !open;
       btn.setAttribute('aria-expanded', String(open));
       if (!open) return;
@@ -1280,6 +1387,52 @@
     }
     btn.addEventListener('click', e => { e.preventDefault(); setOpen(panel.hidden); });
     $('req-close').addEventListener('click', () => setOpen(false));
+
+    // ── "Your request is with the DJ" ────────────────────────────────────────
+    // Stands in for the form and the request button until "Submit another",
+    // SENT_MS is up, the page is scrolled SENT_SCROLL_PX, or the request it's
+    // about is removed, turned down or sung.
+    const SENT_MS = 30000, SENT_SCROLL_PX = 250;
+    const sentEl = $('req-sent');
+    const btnWasHidden = btn.hidden; // ?request=0
+    let sentId = null, sentListed = false, sentTimer = 0, sentSettle = 0, sentScrollY = null;
+    function showSent(head, detail, requestId) {
+      setOpen(false);
+      $('req-sent-head').textContent = head;
+      $('req-sent-song').textContent = detail;
+      sentId = requestId;
+      sentListed = false;
+      btn.hidden = true;
+      sentEl.hidden = false;
+      sentEl.focus({ preventScroll: true });
+      sentEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      clearTimeout(sentTimer);
+      clearTimeout(sentSettle);
+      sentTimer = setTimeout(hideSent, SENT_MS);
+      // Measure scrolling from where that smooth scroll ends up, not from
+      // where it started.
+      sentScrollY = null;
+      sentSettle = setTimeout(() => { sentScrollY = window.scrollY; }, 1000);
+    }
+    window.addEventListener('scroll', () => {
+      if (!sentEl.hidden && sentScrollY !== null && Math.abs(window.scrollY - sentScrollY) >= SENT_SCROLL_PX) hideSent();
+    }, { passive: true });
+    function hideSent() {
+      if (sentEl.hidden) return;
+      clearTimeout(sentTimer);
+      clearTimeout(sentSettle);
+      sentEl.hidden = true;
+      btn.hidden = btnWasHidden;
+    }
+    function checkSent(reqs) {
+      if (sentEl.hidden || sentId === null) return;
+      const r = reqs.find(r => r.request_id === sentId);
+      if (r) sentListed = true;
+      // Not listed *yet* can just be an answer from before it was sent.
+      if (r ? ['deleted', 'dismissed', 'sung'].includes(r.stage) : sentListed) hideSent();
+    }
+    $('req-sent-again').addEventListener('click', () => setOpen(true));
+
     if (location.hash === '#request') setOpen(true);
 
     nameEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); artistEl.focus(); } });
@@ -1291,6 +1444,41 @@
       msgEl.className = 'req-msg ' + kind;
     }
 
+    // A phone's connection can drop just as it sends (a Wi-Fi/mobile switch,
+    // the ticker restarting), and browsers don't resend a POST themselves.
+    // Sending again is safe: the server refuses a repeat of a song it has.
+    async function sendRequest(body) {
+      const waits = [1000, 2500];
+      for (let tries = 0; ; tries++) {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 12000);
+        try {
+          const r = await fetch('/api/request', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body,
+            signal: ctl.signal,
+          });
+          const res = await r.json().catch(() => ({}));
+          // Refused as a repeat of our own earlier try: that one got through.
+          if (tries > 0 && res.duplicate) return { ok: true, request_id: null };
+          return r.ok || res.duplicate ? res : { ok: false, error: res.error };
+        } catch (_) {
+          if (tries >= waits.length) throw new Error('Couldn\'t reach the DJ — check your connection and tap Send again.');
+          showMsg('Connection hiccup — trying again…', 'err');
+          await new Promise(done => setTimeout(done, waits[tries]));
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+
+    function setSending(on) {
+      submitEl.disabled = on;
+      submitEl.classList.toggle('sending', on);
+      submitEl.textContent = on ? 'Sending…' : 'Send request';
+    }
+
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const singer = nameEl.value.trim(), artist = artistEl.value.trim(), title = titleEl.value.trim();
@@ -1300,26 +1488,24 @@
       const inCatalog = !!(cat && selSong !== null
         && cat.title[selSong] === title && cat.artists[cat.songArtist[selSong]] === artist);
 
-      submitEl.disabled = true;
+      setSending(true);
+      showMsg('', '');
       try {
-        const r = await fetch('/api/request', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            singer, artist, title,
-            key_change: Number(keyEl.value) || 0,
-            device_id: deviceId(),
-            fingerprint: fingerprint(),
-            in_catalog: inCatalog,
-            comment: REQUESTS_CFG.comment_field ? commentEl.value.trim() : '',
-          }),
-        });
-        const res = await r.json().catch(() => ({}));
+        const res = await sendRequest(JSON.stringify({
+          singer, artist, title,
+          key_change: Number(keyEl.value) || 0,
+          device_id: deviceId(),
+          fingerprint: fingerprint(),
+          in_catalog: inCatalog,
+          comment: REQUESTS_CFG.comment_field ? commentEl.value.trim() : '',
+        }));
         // A repeat of a song that already got through: reassure, don't alarm.
-        if (!res.duplicate && (!r.ok || !res.ok)) throw new Error(res.error || 'Something went wrong — please try again.');
+        if (!res.duplicate && !res.ok) throw new Error(res.error || 'Something went wrong — please try again.');
 
         save(NAME_KEY, singer);
-        showMsg(res.duplicate ? res.error : `Sent! “${title}” for ${singer}. Want to request another?`, 'ok');
+        if (res.duplicate) showSent('The DJ already has this one!', res.error, null);
+        else showSent('Your request is with the DJ!', `“${title}”${artist ? ` by ${artist}` : ''} for ${singer}`, res.request_id);
+        setCollapsed(false);
         refreshMine();
         artistEl.value = titleEl.value = commentEl.value = '';
         keyEl.value = '0';
@@ -1327,7 +1513,7 @@
       } catch (err) {
         showMsg(err.message || 'Couldn\'t send — check your connection and try again.', 'err');
       } finally {
-        submitEl.disabled = false;
+        setSending(false);
       }
     });
 
@@ -1347,12 +1533,14 @@
     function stageText(r) {
       switch (r.stage) {
         case 'sent':      return 'Sent';
-        case 'with_host': return 'With the host';
+        case 'with_host': return 'With the DJ';
         case 'queued':    return 'In the queue' + aboutMins(r.sings_in_secs);
         case 'on_hold':   return 'On hold' + aboutMins(r.sings_in_secs);
         case 'up_next':   return 'Up next!' + aboutMins(r.sings_in_secs);
         case 'on_now':    return 'On stage now';
         case 'sung':      return 'Sung — thanks!';
+        case 'deleted':   return 'Off the list';
+        case 'dismissed': return ''; // gets a notice of its own instead
         default:          return '';
       }
     }
@@ -1373,16 +1561,18 @@
     }
     toggleEl.addEventListener('click', () => setCollapsed(!collapsed));
 
-    // A song can be removed until it's on stage.
-    const CANCELLABLE = new Set(['sent', 'with_host', 'queued', 'on_hold', 'up_next']);
+    // A song can be removed until it's on stage; one the host turned down or
+    // took off the list, just to clear it away.
+    const CANCELLABLE = new Set(['sent', 'with_host', 'queued', 'on_hold', 'up_next', 'deleted', 'dismissed']);
 
     let lastMine = '';
     function renderMine(reqs) {
+      checkSent(reqs);
       const key = JSON.stringify(reqs);
       if (key === lastMine) return;
       lastMine = key;
       mineEl.hidden = reqs.length === 0;
-      countEl.textContent = reqs.length ? `(${reqs.length})` : '';
+      countEl.textContent = reqs.length || '';
       unreadCount = reqs.filter(r => r.message).length;
       let fresh = false;
       mineList.innerHTML = reqs.map(r => {
@@ -1395,14 +1585,27 @@
           host = `<div class="my-req-host${isNew ? ' new' : ''}"><span class="from">From the host</span>${esc(r.message.text)}
             <button type="button" class="my-req-x" data-dismiss="${r.request_id}" aria-label="Dismiss message">×</button></div>`;
         }
+        // Turned down by the host: as hard to miss as a message from them.
+        let rejected = '';
+        if (r.stage === 'dismissed') {
+          const id = `rejected:${r.request_id}`;
+          const isNew = !seenMsgs[id];
+          if (isNew) { seenMsgs[id] = 1; fresh = true; }
+          rejected = `<div class="my-req-rejected${isNew ? ' new' : ''}">Sorry, the DJ rejected this one. Try another!</div>`;
+        }
+        const stage = stageText(r);
         const x = CANCELLABLE.has(r.stage)
           ? `<button type="button" class="my-req-x" data-cancel="${r.request_id}" data-title="${esc(r.title)}" aria-label="Remove ${esc(r.title)}">×</button>`
+          : '';
+        // The host queued another song for it (a swap, another copy).
+        const swap = r.queued_title
+          ? `<div class="my-req-swap">The host queued: ${esc(r.queued_title)}${r.queued_artist ? ` <span class="who">· ${esc(r.queued_artist)}</span>` : ''}</div>`
           : '';
         return `<li class="${esc(r.stage)}">
           <div class="my-req-row">
             <span class="my-req-song">${song} <span class="who">for ${esc(r.singer)}</span></span>
-            <span class="my-req-stage ${esc(r.stage)}">${esc(stageText(r))}</span>${x}
-          </div>${host}</li>`;
+            ${stage ? `<span class="my-req-stage ${esc(r.stage)}">${esc(stage)}</span>` : ''}${x}
+          </div>${rejected}${swap}${host}</li>`;
       }).join('');
       if (fresh) {
         try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenMsgs)); } catch (_) {}

@@ -77,7 +77,23 @@ Useful formulas:
     each song starts. Showing 0:00 instead, with the length from
     `current_singer.next_song_duration_ms`, would avoid that.
 
-- [ ] **Follow requests by id, not by matching titles (needs kroak-time-pro).** A request is matched
+- [x] **Follow requests by id, not by matching titles (needs kroak-time-pro).**
+  **Done (2026-12-14, `feature/pro-request-status-and-catalog`)** against kroak-time-pro's Q6
+  (`/api/state` `requests`, its docs/API.md). The store reads the entries whose `source` is the
+  contract's `id` (`kroak-time-ticker` by default; `Contract::source_id`). `pending` → with the
+  host. `queued` → queued, up next (the act is `next_up`, or current between songs, with this as
+  its next song) or on hold (act in `waiting`). `on_stage` → on now. `sung`, `deleted`, `dismissed`
+  are new stages: "Off the list" / "Not this one" on the phone, and neither blocks the
+  duplicate check. The last status is kept per request (`Sent::host`), so sung / deleted /
+  dismissed survive kroak-time-pro forgetting the request (a restart is a new session there).
+  Requests it doesn't list fall back to the old matching. The phone and TUI show the queued
+  song when it differs ("The host queued: …"). `requests` isn't passed on in the ticker's own
+  `/api/state`. **Left:** the live check with kroak-time-pro (its OUTSTANDING SH7): add, play,
+  Stop, end, delete, swap, dismiss, and across a restart of each side. Known edge: deleting
+  `song-requests.json` restarts the ticker's ids at 1, which kroak-time-pro would then report
+  against the old requests of its session.
+
+  Original note — A request is matched
   to kroak-time's state by singer *and* title (`Sent::is`, `src/requests.rs`). Seen live
   2026-11-28, all stuck on "With the host" for up to `HISTORY_SECS` (12 h), never queued / up next
   / on now / sung:
@@ -107,6 +123,14 @@ Useful formulas:
     ("Not this one"). Neither counts toward the per-phone limit or the duplicate check.
   - TUI: the same stages in the host list.
   Workaround meanwhile: a host reply from the TUI.
+
+- [x] **Read kroak-time-pro's catalogue (L9).** **Done (2026-12-14)**: `[requests] catalog_path`
+  accepts a URL (`http://127.0.0.1:8765/api/catalog`). The poll loop reads `catalog_serial` from
+  `/api/state` and calls `CatalogStore::follow`. That fetches with `If-None-Match` whenever the
+  serial differs from the last one fetched with (a lower one too). A `200` goes through
+  `normalize` / `serve` / `catalog-cache.json`. A `304` keeps the list. A `503` or a failure
+  keeps the last good list and retries after 15 s. Serial `0` or none fetches nothing. **Left:**
+  try it live against kroak-time-pro's full library (about 2 MB of JSON for 40k songs).
 
 - [ ] **Let the host reject or remove a request in the ticker.** Today the host can only reply with
   a message (`set_message`). Rejections and deletions made in kroak-time-pro will arrive through

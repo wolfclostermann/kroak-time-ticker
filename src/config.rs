@@ -440,7 +440,9 @@ pub struct RequestsConfig {
 
     /// Song catalog the form searches: a .csv/.tsv/.txt (with "artist" and
     /// "title" header columns), a .json array of {artist, title}, or
-    /// kroak-time's catalog.redb. Blank = kroak-time's default catalog.redb
+    /// kroak-time's catalog.redb, or kroak-time-pro's catalogue URL
+    /// (`http://127.0.0.1:8765/api/catalog`, fetched when its
+    /// `catalog_serial` moves). Blank = kroak-time's default catalog.redb
     /// location, if it exists. See CATALOG_FORMAT.md.
     #[serde(default)]
     pub catalog_path: String,
@@ -458,8 +460,9 @@ pub struct RequestsConfig {
     pub max_pending_per_device: usize,
 
     /// Show an optional free-text "Comment" box on the request form. The
-    /// comment reaches kroak-time through the contract's `{comment}`
-    /// placeholder (by default, in the "requested by" column).
+    /// comment is sent in a `comment` field of its own, which kroak-time-pro
+    /// reads, and through the contract's `{comment}` placeholder (by default,
+    /// in kroak-time's "requested by" column).
     #[serde(default = "default_true")]
     pub comment_field: bool,
 
@@ -693,9 +696,11 @@ const CONFIG_HEADER: &str = r##"# kroak-time-ticker configuration
 #                             # request_button_text above) opens a request form instead of
 #                             # linking to request_button_url.
 # catalog_path = ""          # .csv/.tsv/.txt with "artist" and "title" header columns, a .json
-#                             # array of {"artist", "title"}, or kroak-time's catalog.redb.
+#                             # array of {"artist", "title"}, kroak-time's catalog.redb, or
+#                             # kroak-time-pro's http://127.0.0.1:8765/api/catalog.
 #                             # Blank = kroak-time's default catalog.redb, if found. See
-#                             # CATALOG_FORMAT.md. Re-read automatically when the file changes.
+#                             # CATALOG_FORMAT.md. Re-read automatically when the file changes
+#                             # (a URL: when kroak-time-pro's catalog_serial moves).
 # contract_path = "request-source.toml"   # API served to kroak-time, as a kroak-time
 #                             # request-source definition (written with defaults if missing).
 #                             # Copy the same file into kroak-time's request-sources folder.

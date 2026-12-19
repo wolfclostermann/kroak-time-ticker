@@ -8,10 +8,14 @@
 //! so a ticker restart mid-show doesn't lose ones kroak-time hasn't taken yet.
 
 use serde::{Deserialize, Serialize};
-use crate::state::{KaraokeState, Singer};
+use crate::state::{HostStatus, KaraokeState, RequestStatus, Singer};
 use std::sync::{Arc, RwLock};
 
 pub const STORE_FILE: &str = "song-requests.json";
+
+/// The request source `id` kroak-time-pro reports this ticker's requests
+/// under, unless the contract file names another.
+pub const DEFAULT_SOURCE_ID: &str = "kroak-time-ticker";
 
 /// Longest artist/title/name accepted from the public form.
 pub const MAX_FIELD_LEN: usize = 120;
@@ -115,9 +119,78 @@ struct Sent {
     cancelled: bool,
     #[serde(default)]
     message: Option<HostMessage>,
+    /// The last status kroak-time-pro reported for it by id, kept so a sung,
+    /// deleted or dismissed request stays so once kroak-time-pro stops listing
+    /// it (a restart starts a new session there).
+    #[serde(default)]
+    host: Option<HostRecord>,
+}
+
+/// What kroak-time-pro last said about a request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+struct HostRecord {
+    status: HostStatus,
+    /// The song actually queued for it, with the library's names.
+    #[serde(default)]
+    artist: Option<String>,
+    #[serde(default)]
+    title: Option<String>,
+}
+
+impl HostRecord {
+    fn of(r: &RequestStatus) -> Self {
+        Self { status: r.status, artist: r.artist.clone(), title: r.title.clone() }
+    }
+
+    /// Final as far as the ticker is concerned: kept after kroak-time-pro
+    /// stops listing the request.
+    fn is_final(&self) -> bool {
+        matches!(self.status, HostStatus::Sung | HostStatus::Deleted | HostStatus::Dismissed)
+    }
+}
+
+/// kroak-time-pro's entry for request `id`, if it sent one this build knows.
+fn live_entry<'a>(state: &'a KaraokeState, source: &str, id: i64) -> Option<&'a RequestStatus> {
+    state
+        .requests
+        .iter()
+        .find(|r| r.request_id == id && r.source == source && r.status != HostStatus::Unknown)
 }
 
 impl Sent {
+    /// The host turned it down or took its song off the list (per
+    /// kroak-time-pro): it no longer blocks asking for the song again.
+    fn closed(&self) -> bool {
+        self.host.as_ref().is_some_and(|h| matches!(h.status, HostStatus::Deleted | HostStatus::Dismissed))
+    }
+
+    /// The stage kroak-time-pro's status gives. Up next and on hold come from
+    /// where the act stands in the rotation, as they would by matching.
+    fn host_stage(h: &RequestStatus, st: &KaraokeState) -> (Stage, Option<i64>) {
+        match h.status {
+            HostStatus::Pending | HostStatus::Unknown => (Stage::WithHost, None),
+            HostStatus::OnStage => (Stage::OnNow, None),
+            HostStatus::Sung => (Stage::Sung, None),
+            HostStatus::Deleted => (Stage::Deleted, None),
+            HostStatus::Dismissed => (Stage::Dismissed, None),
+            HostStatus::Queued => {
+                let Some(act) = h.act.as_deref() else { return (Stage::Queued, h.sings_in_secs) };
+                // The act, with this as its next song.
+                let is_next = |s: &Singer| s.name == act && h.title.is_some() && s.next_song_title == h.title;
+                if let Some(cur) = st.current_singer.as_ref().filter(|s| !st.is_playing && is_next(s)) {
+                    return (Stage::UpNext, h.sings_in_secs.or(cur.sings_in_secs));
+                }
+                if let Some(next) = st.next_up.as_ref().filter(|s| is_next(s)) {
+                    return (Stage::UpNext, h.sings_in_secs.or(next.sings_in_secs));
+                }
+                if st.waiting.iter().any(|s| s.name == act) {
+                    return (Stage::OnHold, h.sings_in_secs);
+                }
+                (Stage::Queued, h.sings_in_secs)
+            }
+        }
+    }
+
     /// Whether `s` (a singer in kroak-time's state) is this request: same
     /// singer (one name may contain the other, as hosts often shorten
     /// "Eva And Summer" to "Eva") with this as their next song.
@@ -129,9 +202,23 @@ impl Sent {
         name_ok && !title.is_empty() && s.next_song_title.as_deref().map(norm).is_some_and(|t| t == title)
     }
 
-    fn stage(&self, state: Option<&KaraokeState>) -> (Stage, Option<i64>) {
+    /// kroak-time-pro's status by id when it sends one; else the last final
+    /// one it sent; else matching by singer and title (kroak-time, older
+    /// kroak-time-pro builds).
+    fn stage(&self, state: Option<&KaraokeState>, source: &str) -> (Stage, Option<i64>) {
         if self.cancelled {
             return (Stage::Cancelled, None);
+        }
+        if let Some(st) = state {
+            if let Some(h) = live_entry(st, source, self.request_id) {
+                return Self::host_stage(h, st);
+            }
+        }
+        match self.host.as_ref().filter(|h| h.is_final()).map(|h| h.status) {
+            Some(HostStatus::Sung) => return (Stage::Sung, None),
+            Some(HostStatus::Deleted) => return (Stage::Deleted, None),
+            Some(HostStatus::Dismissed) => return (Stage::Dismissed, None),
+            _ => {}
         }
         if self.sung {
             return (Stage::Sung, None);
@@ -158,8 +245,26 @@ impl Sent {
         }
     }
 
-    fn tracked(&self, state: Option<&KaraokeState>) -> Tracked {
-        let (stage, sings_in_secs) = self.stage(state);
+    fn tracked(&self, state: Option<&KaraokeState>, source: &str) -> Tracked {
+        let (stage, sings_in_secs) = self.stage(state, source);
+        // The song the host actually queued, when it isn't the one asked for
+        // (a swap, another copy, the library's own title).
+        let host = state
+            .and_then(|st| live_entry(st, source, self.request_id))
+            .map(HostRecord::of)
+            .or_else(|| self.host.clone());
+        let has_song = !matches!(stage, Stage::Sent | Stage::WithHost | Stage::Dismissed | Stage::Cancelled);
+        let queued = host
+            .filter(|_| has_song)
+            .and_then(|h| Some((h.artist.unwrap_or_default(), h.title?)))
+            .filter(|(artist, title)| {
+                norm(title) != norm(&self.title)
+                    || (!self.artist.is_empty() && !artist.is_empty() && norm(artist) != norm(&self.artist))
+            });
+        let (queued_artist, queued_title) = match queued {
+            Some((a, t)) => (Some(a), Some(t)),
+            None => (None, None),
+        };
         Tracked {
             request_id: self.request_id,
             singer: self.singer.clone(),
@@ -168,6 +273,8 @@ impl Sent {
             sent_at: self.time,
             stage,
             sings_in_secs,
+            queued_artist,
+            queued_title,
             message: self.message.clone(),
             device_code: device_code(&self.device_id),
         }
@@ -191,6 +298,11 @@ pub enum Stage {
     UpNext,
     OnNow,
     Sung,
+    /// kroak-time-pro: its song was deleted from the lists unsung (or its act
+    /// left the rotation; it's queued again if the act comes back).
+    Deleted,
+    /// kroak-time-pro: the host turned it down without adding a song.
+    Dismissed,
     /// The singer removed it. kroak-time isn't told yet: if it had already
     /// taken it, the host has to take it out by hand (the TUI shows these).
     Cancelled,
@@ -200,6 +312,8 @@ impl Stage {
     pub fn label(self) -> &'static str {
         match self {
             Stage::Cancelled => "CANCELLED",
+            Stage::Deleted => "deleted",
+            Stage::Dismissed => "dismissed",
             Stage::Sent => "sent",
             Stage::WithHost => "with host",
             Stage::Queued => "queued",
@@ -223,6 +337,12 @@ pub struct Tracked {
     pub stage: Stage,
     /// kroak-time's estimate, while queued / up next.
     pub sings_in_secs: Option<i64>,
+    /// kroak-time-pro: the song the host queued for it, when it differs from
+    /// the one requested.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queued_artist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub queued_title: Option<String>,
     pub message: Option<HostMessage>,
     #[serde(skip)]
     pub device_code: String,
@@ -249,6 +369,9 @@ pub struct RequestStore {
     inner: Arc<RwLock<Persisted>>,
     /// kroak-time's latest state, for working out each request's stage.
     live: Arc<RwLock<Option<KaraokeState>>>,
+    /// The `source` kroak-time-pro lists this ticker's requests under: the
+    /// request contract's `id`.
+    source: Arc<RwLock<String>>,
     /// Tests run in memory and never touch STORE_FILE.
     persistent: bool,
 }
@@ -295,12 +418,23 @@ impl RequestStore {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        Self { inner: Arc::new(RwLock::new(persisted)), live: Arc::default(), persistent: true }
+        Self { inner: Arc::new(RwLock::new(persisted)), live: Arc::default(), source: default_source(), persistent: true }
     }
 
     #[cfg(test)]
     pub(crate) fn in_memory() -> Self {
-        Self { inner: Arc::new(RwLock::new(Persisted::default())), live: Arc::default(), persistent: false }
+        Self {
+            inner: Arc::new(RwLock::new(Persisted::default())),
+            live: Arc::default(),
+            source: default_source(),
+            persistent: false,
+        }
+    }
+
+    /// Sets the source id kroak-time-pro reports these requests under (the
+    /// request contract's `id`).
+    pub fn set_source(&self, id: &str) {
+        *self.source.write().unwrap() = id.to_string();
     }
 
     #[cfg(test)]
@@ -347,11 +481,30 @@ impl RequestStore {
     /// case the act still has it as their next song. A song queued twice in a
     /// row for the same act looks the same, and shows as queued until the
     /// second one is sung.
+    ///
+    /// A request kroak-time-pro reports by id takes all of that from its
+    /// status instead, and its status is remembered; a sung, deleted or
+    /// dismissed one stays so after kroak-time-pro stops listing it.
     pub fn observe(&self, state: KaraokeState) {
+        let source = self.source.read().unwrap().clone();
         let mut s = self.inner.write().unwrap();
         let mut changed = false;
         let unloaded = !state.is_playing && state.song_position_ms.is_none();
-        for x in s.sent.iter_mut().filter(|x| !x.sung && !x.cancelled) {
+        for x in s.sent.iter_mut().filter(|x| !x.cancelled) {
+            if let Some(h) = live_entry(&state, &source, x.request_id) {
+                let rec = HostRecord::of(h);
+                // Listed means kroak-time-pro has taken it off the ticker.
+                let flags = (true, h.status == HostStatus::OnStage, h.status == HostStatus::Sung);
+                if x.host.as_ref() != Some(&rec) || (x.taken, x.on_stage, x.sung) != flags {
+                    x.host = Some(rec);
+                    (x.taken, x.on_stage, x.sung) = flags;
+                    changed = true;
+                }
+                continue;
+            }
+            if x.sung || x.host.as_ref().is_some_and(HostRecord::is_final) {
+                continue;
+            }
             let current = state.current_singer.as_ref().is_some_and(|c| x.is(c));
             if current && state.is_playing && !x.on_stage {
                 x.on_stage = true;
@@ -405,7 +558,8 @@ impl RequestStore {
             return Err(CancelError::AlreadySung);
         }
         x.cancelled = true;
-        let was_taken = x.taken;
+        // Turned down or deleted already: nothing for the host to remove.
+        let was_taken = x.taken && !x.closed();
         let info = Cancelled { singer: x.singer.clone(), title: x.title.clone(), was_taken };
         if let Some(pos) = s.requests.iter().position(|r| r.request_id == request_id) {
             s.requests.remove(pos);
@@ -437,13 +591,14 @@ impl RequestStore {
     }
 
     fn tracked(&self, now: i64, keep: impl Fn(&Sent) -> bool) -> Vec<Tracked> {
+        let source = self.source.read().unwrap().clone();
         let s = self.inner.read().unwrap();
         let live = self.live.read().unwrap();
         s.sent
             .iter()
             .rev()
             .filter(|x| now - x.time < HISTORY_SECS && keep(x))
-            .map(|x| x.tracked(live.as_ref()))
+            .map(|x| x.tracked(live.as_ref(), &source))
             .collect()
     }
 
@@ -492,12 +647,13 @@ impl RequestStore {
         let singer_key = norm(&req.singer);
         let song_key = format!("{}|{}", norm(&req.artist), norm(&req.title));
         s.sent.retain(|x| now - x.time < HISTORY_SECS.max(duplicate_window_secs));
-        // Once sung (or removed by the singer), asking for it again is a
-        // real new request.
+        // Once sung (or removed by the singer, or turned down or deleted by
+        // the host), asking for it again is a real new request.
         if let Some(prev) = s.sent.iter().find(|x| {
             now - x.time < duplicate_window_secs
                 && !x.sung
                 && !x.cancelled
+                && !x.closed()
                 && x.song_key == song_key
                 && (x.device_id == req.device_id || x.singer_key == singer_key)
         }) {
@@ -538,6 +694,7 @@ impl RequestStore {
             sung: false,
             cancelled: false,
             message: None,
+            host: None,
         });
         s.requests.push(r.clone());
         bump_serial(&mut s);
@@ -558,6 +715,10 @@ impl RequestStore {
             Err(e) => tracing::warn!("Couldn't serialize song requests: {e}"),
         }
     }
+}
+
+fn default_source() -> Arc<RwLock<String>> {
+    Arc::new(RwLock::new(DEFAULT_SOURCE_ID.to_string()))
 }
 
 fn bump_serial(s: &mut Persisted) {
@@ -694,6 +855,8 @@ mod tests {
             song_position_ms: playing.then_some(30_000),
             song_duration_ms: None,
             playback_rate: None,
+            requests: Vec::new(),
+            catalog_serial: None,
         }
     }
 
@@ -968,6 +1131,178 @@ mod tests {
         on_stage(&store);
         store.observe(state(Some(bob()), None, vec![bob()], false));
         assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
+    }
+
+    // ---- kroak-time-pro's `requests` (Q6) ----
+
+    fn status(id: i64, status: HostStatus, act: Option<&str>, title: Option<&str>, secs: Option<i64>) -> RequestStatus {
+        RequestStatus {
+            source: DEFAULT_SOURCE_ID.into(),
+            request_id: id,
+            status,
+            act: act.map(Into::into),
+            artist: title.map(|_| "Candi Staton".into()),
+            title: title.map(Into::into),
+            sings_in_secs: secs,
+        }
+    }
+
+    fn with_requests(mut st: KaraokeState, requests: Vec<RequestStatus>) -> KaraokeState {
+        st.requests = requests;
+        st
+    }
+
+    fn tracked_of(store: &RequestStore) -> Tracked {
+        store.tracked(1000, |_| true).remove(0)
+    }
+
+    const SWAP: &str = "Young Hearts Run Free";
+
+    /// The host swapped the song: the act's next song is the swap, not the
+    /// title asked for, so only the id can follow it.
+    fn nehanda() -> Singer {
+        singer("Nehanda & b", SWAP)
+    }
+
+    #[test]
+    fn a_swapped_song_is_followed_by_id_from_queued_to_sung() {
+        let store = RequestStore::in_memory();
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        store.delete(r.request_id);
+        let id = r.request_id;
+
+        store.observe(with_requests(state(None, None, vec![], false), vec![status(id, HostStatus::Pending, None, None, None)]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::WithHost);
+
+        let queued = |secs| vec![status(id, HostStatus::Queued, Some("Nehanda & b"), Some(SWAP), secs)];
+        store.observe(with_requests(state(Some(bob()), None, vec![bob(), carol(), nehanda()], true), queued(Some(441))));
+        let t = tracked_of(&store);
+        assert_eq!(t.stage, Stage::Queued);
+        assert_eq!(t.sings_in_secs, Some(441));
+        assert_eq!(t.queued_title.as_deref(), Some(SWAP));
+        assert_eq!(t.queued_artist.as_deref(), Some("Candi Staton"));
+
+        store.observe(with_requests(state(Some(bob()), Some(nehanda()), vec![bob(), nehanda()], true), queued(Some(90))));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::UpNext);
+        // Between songs, with her act up.
+        store.observe(with_requests(state(Some(nehanda()), None, vec![nehanda()], false), queued(Some(0))));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::UpNext);
+
+        let on = vec![status(id, HostStatus::OnStage, Some("Nehanda & b"), Some(SWAP), None)];
+        store.observe(with_requests(state(Some(nehanda()), None, vec![nehanda()], true), on));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::OnNow);
+        assert_eq!(store.cancel("dev-a", id).unwrap_err(), CancelError::AlreadySung);
+
+        let sung = vec![status(id, HostStatus::Sung, Some("Nehanda & b"), Some(SWAP), None)];
+        store.observe(with_requests(state(Some(bob()), None, vec![bob()], true), sung));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
+        // kroak-time-pro restarted (a new session that no longer lists it).
+        store.observe(state(Some(bob()), None, vec![bob()], true));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Sung);
+        assert!(store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1100).is_ok());
+    }
+
+    fn carol() -> Singer {
+        singer("Carol", "Valerie")
+    }
+
+    #[test]
+    fn a_song_further_down_the_acts_list_is_queued_not_up_next() {
+        let store = RequestStore::in_memory();
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        // Her act is next, but with another song first.
+        let next = singer("Nehanda & b", "Bodak Yellow");
+        let st = state(Some(bob()), Some(next.clone()), vec![bob(), next], true);
+        store.observe(with_requests(st, vec![status(r.request_id, HostStatus::Queued, Some("Nehanda & b"), Some(SWAP), None)]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Queued);
+    }
+
+    #[test]
+    fn a_held_acts_request_is_on_hold() {
+        let store = RequestStore::in_memory();
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        let st = with_held(state(Some(bob()), None, vec![bob()], true), vec![nehanda()]);
+        store.observe(with_requests(st, vec![status(r.request_id, HostStatus::Queued, Some("Nehanda & b"), Some(SWAP), None)]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::OnHold);
+    }
+
+    #[test]
+    fn deleted_and_dismissed_are_kept_and_free_the_song_again() {
+        for (status_, stage) in [(HostStatus::Deleted, Stage::Deleted), (HostStatus::Dismissed, Stage::Dismissed)] {
+            let store = RequestStore::in_memory();
+            let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+            store.delete(r.request_id);
+            store.observe(with_requests(state(None, None, vec![], false), vec![status(r.request_id, status_, None, None, None)]));
+            assert_eq!(stage_of(&store, "dev-a"), stage);
+            store.observe(state(None, None, vec![], false));
+            assert_eq!(stage_of(&store, "dev-a"), stage, "kept once kroak-time-pro stops listing it");
+            // Nothing for the host to take out.
+            assert!(!store.cancel("dev-a", r.request_id).unwrap().was_taken);
+            assert!(store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1100).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_deleted_request_whose_act_comes_back_is_queued_again() {
+        let store = RequestStore::in_memory();
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        let id = r.request_id;
+        store.observe(with_requests(state(None, None, vec![], false), vec![status(id, HostStatus::Deleted, Some("Nehanda & b"), Some(SWAP), None)]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Deleted);
+        store.observe(with_requests(state(None, None, vec![nehanda()], false), vec![status(id, HostStatus::Queued, Some("Nehanda & b"), Some(SWAP), Some(300))]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Queued);
+    }
+
+    #[test]
+    fn another_sources_entries_and_unknown_statuses_fall_back_to_matching() {
+        let store = RequestStore::in_memory();
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        store.delete(r.request_id);
+        let mut other = status(r.request_id, HostStatus::Sung, None, None, None);
+        other.source = "wcis-helper".into();
+        store.observe(with_requests(state(None, None, vec![alice()], false), vec![other]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Queued, "matched by name and title");
+
+        let json = r#"{"source":"kroak-time-ticker","request_id":1,"status":"teleported"}"#;
+        let unknown: RequestStatus = serde_json::from_str(json).unwrap();
+        assert_eq!(unknown.status, HostStatus::Unknown);
+        store.observe(with_requests(state(None, None, vec![alice()], false), vec![unknown]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Queued);
+    }
+
+    #[test]
+    fn the_contracts_source_id_is_used() {
+        let store = RequestStore::in_memory();
+        store.set_source("my-ticker");
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        let mut mine = status(r.request_id, HostStatus::Dismissed, None, None, None);
+        mine.source = "my-ticker".into();
+        store.observe(with_requests(state(None, None, vec![], false), vec![mine]));
+        assert_eq!(stage_of(&store, "dev-a"), Stage::Dismissed);
+    }
+
+    #[test]
+    fn the_same_title_queued_shows_no_swap() {
+        let store = RequestStore::in_memory();
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        let mut st = status(r.request_id, HostStatus::Queued, Some("Alice"), Some("SEX ON FIRE"), None);
+        st.artist = Some("Kings Of Leon".into());
+        store.observe(with_requests(state(None, None, vec![alice()], false), vec![st]));
+        assert!(tracked_of(&store).queued_title.is_none());
+    }
+
+    #[test]
+    fn kroak_time_pro_state_parses_and_is_not_passed_on() {
+        let json = r#"{"current_singer":null,"next_up":null,"rotation":[],"singer_count":0,"is_playing":false,"status":"ok",
+            "catalog_serial":3,
+            "requests":[{"source":"kroak-time-ticker","request_id":479,"status":"queued","act":"Nehanda & b",
+              "artist":"Candi Staton","title":"Young Hearts Run Free 1","sings_in_secs":441,"sings_at":1795901000}]}"#;
+        let st: KaraokeState = serde_json::from_str(json).unwrap();
+        assert_eq!(st.catalog_serial, Some(3));
+        assert_eq!(st.requests[0].status, HostStatus::Queued);
+        assert_eq!(st.requests[0].sings_in_secs, Some(441));
+        let out = serde_json::to_value(&st).unwrap();
+        assert!(out.get("requests").is_none() && out.get("catalog_serial").is_none());
     }
 
     #[test]

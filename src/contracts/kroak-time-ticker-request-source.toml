@@ -32,7 +32,8 @@ base_url = "http://127.0.0.1:8767/"
 # space in its "requested by" column. Placeholders: {device_code} (4-char code,
 # stable per phone), {device_id}, {fingerprint}, {singer}, {comment} (the
 # request form's optional free-text comment; empty if none or switched off).
-# kroak-time has no dedicated comment field, so it rides along here.
+# kroak-time has no dedicated comment field, so it rides along here; keep it
+# for as long as kroak-time is used. kroak-time-pro doesn't show it twice.
 requested_by_first_name = "{device_code}"
 requested_by_last_name = "{comment}"
 
@@ -51,7 +52,9 @@ body = '{"command":"getRequests"}'
 [operations.fetch.extract]
 items = "requests"
 # Semantic field -> path within each item. request_id/singer/artist/title are
-# required by kroak-time; the rest are optional.
+# required by kroak-time; the rest are optional. kroak-time-pro also knows
+# `comment`, but kroak-time refuses a file that names it, so it isn't listed:
+# the ticker sends every item's comment under the key "comment" regardless.
 [operations.fetch.extract.fields]
 request_id   = "request_id"
 singer       = "singer"

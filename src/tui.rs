@@ -195,10 +195,10 @@ define_fields! {
     NgAuthtoken => ngrok.authtoken, Secret, true, "ngrok authtoken. Leave blank to fall back to the NGROK_AUTHTOKEN environment variable.";
     NgDomain => ngrok.domain, Text, true, "Reserved ngrok domain (e.g. \"my-ticker.ngrok-free.app\"). Leave blank for a random URL each run.";
     RqEnabled => requests.enabled, Bool, true, "Turn the request button into an in-page song request form that sends requests to kroak-time. Off = the button links to request_button_url instead.";
-    RqCatalog => requests.catalog_path, Text, false, "Song catalog: .csv/.tsv/.txt with artist + title columns, .json, or kroak-time's catalog.redb. Blank = kroak-time's default catalog.redb.";
+    RqCatalog => requests.catalog_path, Text, false, "Song catalog: .csv/.tsv/.txt with artist + title columns, .json, kroak-time's catalog.redb, or kroak-time-pro's http://127.0.0.1:8765/api/catalog. Blank = kroak-time's default catalog.redb.";
     RqContract => requests.contract_path, Text, true, "kroak-time request-source definition describing the API served to kroak-time. Copy the same file into kroak-time's request-sources folder.";
     RqMaxPending => requests.max_pending_per_device, Num, false, "Most waiting requests one phone can have at once. 0 = unlimited.";
-    RqComment => requests.comment_field, Bool, false, "Show an optional free-text \"Comment\" box on the request form. Sent to kroak-time via the contract's {comment} placeholder.";
+    RqComment => requests.comment_field, Bool, false, "Show an optional free-text \"Comment\" box on the request form. Sent in the request's comment field (kroak-time-pro) and via the contract's {comment} placeholder (kroak-time).";
     RqDupWindow => requests.duplicate_window_minutes, Num, false, "Minutes during which the same song is refused from the same phone or singer name (the singer is told it already reached you). Once sung, it can be requested again. 0 = allow repeats.";
     RqReplies => requests.host_replies, List, false, "Ready-made messages to singers. In the message box (m, pick a request, Enter) F1, F2, ... fill one in, in this order, and Tab cycles through them all. Up to 200 characters each.";
 }
@@ -882,6 +882,7 @@ fn stage_color(stage: Stage) -> Color {
         Stage::UpNext => Color::Yellow,
         Stage::OnNow => Color::Green,
         Stage::Sung => Color::DarkGray,
+        Stage::Deleted | Stage::Dismissed => Color::DarkGray,
         Stage::Cancelled => Color::Red,
     }
 }
@@ -900,6 +901,14 @@ fn singer_row(t: &Tracked, now: i64, selected: bool) -> ListItem<'static> {
         Span::styled(format!("{:<10}", t.stage.label()), Style::default().fg(stage_color(t.stage))),
         Span::styled(song, base),
     ];
+    if let Some(q) = &t.queued_title {
+        // kroak-time-pro queued another song for it (a swap, another copy).
+        let queued = match t.queued_artist.as_deref() {
+            Some(a) if !a.is_empty() => format!("  → {a} – {q}"),
+            _ => format!("  → {q}"),
+        };
+        spans.push(Span::styled(queued, Style::default().fg(Color::Blue)));
+    }
     if let Some(m) = &t.message {
         // Dismissed = the singer read it and closed it on their phone.
         let (mark, color) = if m.dismissed { ("✓ read", Color::DarkGray) } else { ("✉", Color::Magenta) };
