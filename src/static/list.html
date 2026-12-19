@@ -1381,10 +1381,12 @@
 
     // ── "Your request is with the DJ" ────────────────────────────────────────
     // Stands in for the form and the request button until "Submit another",
-    // or until the request it's about is removed, turned down or sung.
+    // SENT_MS is up, the page is scrolled SENT_SCROLL_PX, or the request it's
+    // about is removed, turned down or sung.
+    const SENT_MS = 30000, SENT_SCROLL_PX = 250;
     const sentEl = $('req-sent');
     const btnWasHidden = btn.hidden; // ?request=0
-    let sentId = null, sentListed = false;
+    let sentId = null, sentListed = false, sentTimer = 0, sentSettle = 0, sentScrollY = null;
     function showSent(head, detail, requestId) {
       setOpen(false);
       $('req-sent-head').textContent = head;
@@ -1395,9 +1397,21 @@
       sentEl.hidden = false;
       sentEl.focus({ preventScroll: true });
       sentEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      clearTimeout(sentTimer);
+      clearTimeout(sentSettle);
+      sentTimer = setTimeout(hideSent, SENT_MS);
+      // Measure scrolling from where that smooth scroll ends up, not from
+      // where it started.
+      sentScrollY = null;
+      sentSettle = setTimeout(() => { sentScrollY = window.scrollY; }, 1000);
     }
+    window.addEventListener('scroll', () => {
+      if (!sentEl.hidden && sentScrollY !== null && Math.abs(window.scrollY - sentScrollY) >= SENT_SCROLL_PX) hideSent();
+    }, { passive: true });
     function hideSent() {
       if (sentEl.hidden) return;
+      clearTimeout(sentTimer);
+      clearTimeout(sentSettle);
       sentEl.hidden = true;
       btn.hidden = btnWasHidden;
     }
