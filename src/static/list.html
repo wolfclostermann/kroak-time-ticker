@@ -396,16 +396,76 @@
   }
 
   .req-msg { margin-top: 12px; font-size: 14px; min-height: 1em; }
-  .req-msg.ok  { color: var(--accent); font-weight: 600; }
   .req-msg.err { color: #e6a23c; }
+
+  /* ── "Your request is with the DJ": takes the form's place once one is sent ── */
+  .req-sent {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px 18px;
+    background: var(--accent);
+    color: #04170a;
+    border-radius: 12px;
+    padding: 20px;
+    margin: -8px 0 24px;
+    animation: sent-in 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) both, sent-glow 2s ease-in-out 0.5s infinite;
+  }
+  .req-sent[hidden] { display: none; }
+  .req-sent:focus { outline: none; }
+  .req-sent::after { /* a sheen sweeping across */
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.4) 50%, transparent 65%);
+    transform: translateX(-100%);
+    animation: sent-sheen 3s ease-in-out 0.6s infinite;
+    pointer-events: none;
+  }
+  .req-sent-tick { flex: none; width: 52px; height: 52px; }
+  .req-sent-tick circle { fill: #04170a; }
+  .req-sent-tick path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 36;
+    animation: sent-tick 0.45s ease-out 0.35s both;
+  }
+  .req-sent-text { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+  .req-sent-head { font-size: 22px; font-weight: 800; line-height: 1.2; }
+  .req-sent-song { margin-top: 4px; font-size: 15px; font-weight: 600; }
+  .req-sent-again {
+    flex: 1 1 180px;
+    max-width: 100%;
+    background: #04170a;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 14px 18px;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  @keyframes sent-in    { from { opacity: 0; transform: scale(0.85); } }
+  @keyframes sent-glow  { 50% { box-shadow: 0 0 0 8px rgba(84, 176, 90, 0.25), 0 0 32px rgba(84, 176, 90, 0.55); } }
+  @keyframes sent-sheen { 60%, 100% { transform: translateX(100%); } }
+  @keyframes sent-tick  { from { stroke-dashoffset: 36; } to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .req-sent, .req-sent::after, .req-sent-tick path { animation: none; }
+  }
 
   /* ── "Your requests": this phone's requests tonight, where each has got to,
      and any message from the host ───────────────────────────────────────── */
   .my-reqs {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 14px 20px;
+    background: linear-gradient(rgba(84, 176, 90, 0.1), rgba(84, 176, 90, 0.1)), var(--surface);
+    border: 2px solid var(--accent);
+    border-radius: 12px;
+    padding: 16px 20px;
     margin: -8px 0 24px;
   }
   .my-reqs[hidden] { display: none; }
@@ -420,12 +480,21 @@
     padding: 0;
     cursor: pointer;
     font: inherit;
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--muted);
+    font-size: 20px;
+    font-weight: 800;
+    color: var(--text);
     text-align: left;
+  }
+  #my-reqs-count {
+    display: inline-block;
+    min-width: 26px;
+    margin-left: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #04170a;
+    font-size: 15px;
+    text-align: center;
   }
   .my-reqs-head > span:first-child { flex: 1; }
   .my-reqs-head[aria-expanded="true"] { margin-bottom: 6px; }
@@ -435,8 +504,8 @@
     background: var(--next-color);
     color: var(--bg);
     border-radius: 999px;
-    padding: 2px 8px;
-    letter-spacing: 0.04em;
+    padding: 3px 10px;
+    font-size: 13px;
   }
   .my-reqs-badge[hidden] { display: none; }
   .my-reqs ul[hidden] { display: none; }
@@ -456,15 +525,15 @@
   .my-req-x:hover, .my-req-x:focus-visible { background: var(--border); color: var(--text); }
   .my-req-x:disabled { opacity: 0.4; cursor: wait; }
   .my-reqs ul { list-style: none; }
-  .my-reqs li { padding: 8px 0; border-top: 1px solid var(--border); }
+  .my-reqs li { padding: 12px 0; border-top: 1px solid var(--border); }
   .my-reqs li:first-child { border-top: none; }
   .my-req-row { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .my-req-song { font-weight: 600; flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+  .my-req-song { font-size: 17px; font-weight: 700; flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
   .my-req-song .who { color: var(--muted); font-weight: 400; font-size: 13px; }
   .my-req-stage {
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 700;
-    padding: 2px 9px;
+    padding: 4px 12px;
     border-radius: 999px;
     border: 1px solid currentColor;
     white-space: nowrap;
@@ -558,6 +627,16 @@
     </div>
     <p class="req-msg" id="req-msg" role="status" aria-live="polite"></p>
   </form>
+</section>
+
+<!-- Takes the form's (and the request button's) place once a request is in. -->
+<section class="req-sent" id="req-sent" tabindex="-1" aria-labelledby="req-sent-head" aria-describedby="req-sent-song" hidden>
+  <svg class="req-sent-tick" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26"/><path d="M15 27l8 8 15-17"/></svg>
+  <div class="req-sent-text">
+    <div class="req-sent-head" id="req-sent-head"></div>
+    <div class="req-sent-song" id="req-sent-song"></div>
+  </div>
+  <button type="button" class="req-sent-again" id="req-sent-again">Submit another</button>
 </section>
 
 <!-- This phone's requests tonight. Only shown once the phone has sent one. -->
@@ -1272,6 +1351,7 @@
 
     // ── Open / close ─────────────────────────────────────────────────────────
     function setOpen(open) {
+      if (open) hideSent();
       panel.hidden = !open;
       btn.setAttribute('aria-expanded', String(open));
       if (!open) return;
@@ -1284,6 +1364,38 @@
     }
     btn.addEventListener('click', e => { e.preventDefault(); setOpen(panel.hidden); });
     $('req-close').addEventListener('click', () => setOpen(false));
+
+    // ── "Your request is with the DJ" ────────────────────────────────────────
+    // Stands in for the form and the request button until "Submit another",
+    // or until the request it's about is removed, turned down or sung.
+    const sentEl = $('req-sent');
+    const btnWasHidden = btn.hidden; // ?request=0
+    let sentId = null, sentListed = false;
+    function showSent(head, detail, requestId) {
+      setOpen(false);
+      $('req-sent-head').textContent = head;
+      $('req-sent-song').textContent = detail;
+      sentId = requestId;
+      sentListed = false;
+      btn.hidden = true;
+      sentEl.hidden = false;
+      sentEl.focus({ preventScroll: true });
+      sentEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    function hideSent() {
+      if (sentEl.hidden) return;
+      sentEl.hidden = true;
+      btn.hidden = btnWasHidden;
+    }
+    function checkSent(reqs) {
+      if (sentEl.hidden || sentId === null) return;
+      const r = reqs.find(r => r.request_id === sentId);
+      if (r) sentListed = true;
+      // Not listed *yet* can just be an answer from before it was sent.
+      if (r ? ['deleted', 'dismissed', 'sung'].includes(r.stage) : sentListed) hideSent();
+    }
+    $('req-sent-again').addEventListener('click', () => setOpen(true));
+
     if (location.hash === '#request') setOpen(true);
 
     nameEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); artistEl.focus(); } });
@@ -1323,7 +1435,9 @@
         if (!res.duplicate && (!r.ok || !res.ok)) throw new Error(res.error || 'Something went wrong — please try again.');
 
         save(NAME_KEY, singer);
-        showMsg(res.duplicate ? res.error : `Sent! “${title}” for ${singer}. Want to request another?`, 'ok');
+        if (res.duplicate) showSent('The DJ already has this one!', res.error, null);
+        else showSent('Your request is with the DJ!', `“${title}”${artist ? ` by ${artist}` : ''} for ${singer}`, res.request_id);
+        setCollapsed(false);
         refreshMine();
         artistEl.value = titleEl.value = commentEl.value = '';
         keyEl.value = '0';
@@ -1351,7 +1465,7 @@
     function stageText(r) {
       switch (r.stage) {
         case 'sent':      return 'Sent';
-        case 'with_host': return 'With the host';
+        case 'with_host': return 'With the DJ';
         case 'queued':    return 'In the queue' + aboutMins(r.sings_in_secs);
         case 'on_hold':   return 'On hold' + aboutMins(r.sings_in_secs);
         case 'up_next':   return 'Up next!' + aboutMins(r.sings_in_secs);
@@ -1385,11 +1499,12 @@
 
     let lastMine = '';
     function renderMine(reqs) {
+      checkSent(reqs);
       const key = JSON.stringify(reqs);
       if (key === lastMine) return;
       lastMine = key;
       mineEl.hidden = reqs.length === 0;
-      countEl.textContent = reqs.length ? `(${reqs.length})` : '';
+      countEl.textContent = reqs.length || '';
       unreadCount = reqs.filter(r => r.message).length;
       let fresh = false;
       mineList.innerHTML = reqs.map(r => {

@@ -69,7 +69,7 @@ request-source definition. **The same file configures both sides**:
 3. Requests now show up in kroak-time's Incoming panel. Adding or dismissing one removes it
    from the ticker.
 
-After that, a singer's phone follows each request ("With the host", "In the queue", "Up next",
+After that, a singer's phone follows each request ("With the DJ", "In the queue", "Up next",
 "On stage now", "Sung"). With **kroak-time-pro**, the ticker follows each request by its id,
 from the `requests` array in `/api/state`. The phone then also shows the song the host
 actually queued when it differs ("The host queued: …"). It shows "Off the list" when the host
