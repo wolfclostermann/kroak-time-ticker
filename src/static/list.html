@@ -560,8 +560,21 @@
   .my-req-stage.on_now    { color: var(--now-color); }
   .my-req-stage.on_now    { background: var(--now-color); color: var(--bg); border-color: var(--now-color); }
   .my-reqs li.sung,
-  .my-reqs li.deleted,
-  .my-reqs li.dismissed   { opacity: 0.55; }
+  .my-reqs li.deleted     { opacity: 0.55; }
+  .my-reqs li.dismissed .my-req-song { color: var(--muted); text-decoration: line-through; }
+  .my-req-rejected {
+    margin-top: 8px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: #b3261e;
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .my-req-rejected.new { animation: rejected-in 0.8s ease-out 3; }
+  @keyframes rejected-in { 50% { background: #e5483f; box-shadow: 0 0 0 6px rgba(229, 72, 63, 0.35); } }
+  @media (prefers-reduced-motion: reduce) { .my-req-rejected.new { animation: none; } }
   .my-req-swap { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
   .my-req-swap .who { color: var(--muted); }
   .my-req-host {
@@ -1531,7 +1544,7 @@
         case 'on_now':    return 'On stage now';
         case 'sung':      return 'Sung — thanks!';
         case 'deleted':   return 'Off the list';
-        case 'dismissed': return 'Not this one';
+        case 'dismissed': return ''; // gets a notice of its own instead
         default:          return '';
       }
     }
@@ -1576,6 +1589,15 @@
           host = `<div class="my-req-host${isNew ? ' new' : ''}"><span class="from">From the host</span>${esc(r.message.text)}
             <button type="button" class="my-req-x" data-dismiss="${r.request_id}" aria-label="Dismiss message">×</button></div>`;
         }
+        // Turned down by the host: as hard to miss as a message from them.
+        let rejected = '';
+        if (r.stage === 'dismissed') {
+          const id = `rejected:${r.request_id}`;
+          const isNew = !seenMsgs[id];
+          if (isNew) { seenMsgs[id] = 1; fresh = true; }
+          rejected = `<div class="my-req-rejected${isNew ? ' new' : ''}">Sorry, the DJ rejected this one. Try another!</div>`;
+        }
+        const stage = stageText(r);
         const x = CANCELLABLE.has(r.stage)
           ? `<button type="button" class="my-req-x" data-cancel="${r.request_id}" data-title="${esc(r.title)}" aria-label="Remove ${esc(r.title)}">×</button>`
           : '';
@@ -1586,8 +1608,8 @@
         return `<li class="${esc(r.stage)}">
           <div class="my-req-row">
             <span class="my-req-song">${song} <span class="who">for ${esc(r.singer)}</span></span>
-            <span class="my-req-stage ${esc(r.stage)}">${esc(stageText(r))}</span>${x}
-          </div>${swap}${host}</li>`;
+            ${stage ? `<span class="my-req-stage ${esc(r.stage)}">${esc(stage)}</span>` : ''}${x}
+          </div>${rejected}${swap}${host}</li>`;
       }).join('');
       if (fresh) {
         try { localStorage.setItem(SEEN_KEY, JSON.stringify(seenMsgs)); } catch (_) {}

@@ -73,7 +73,7 @@ After that, a singer's phone follows each request ("With the DJ", "In the queue"
 "On stage now", "Sung"). With **kroak-time-pro**, the ticker follows each request by its id,
 from the `requests` array in `/api/state`. The phone then also shows the song the host
 actually queued when it differs ("The host queued: …"). It shows "Off the list" when the host
-deletes that song unsung, and "Not this one" when the host dismisses the request without
+deletes that song unsung, and "Sorry, the DJ rejected this one. Try another!" when the host dismisses the request without
 adding a song. Neither blocks asking for the song again. kroak-time-pro reports the requests
 under the contract's `id` (`kroak-time-ticker` by default), so keep the two the same. With
 kroak-time, and older kroak-time-pro builds, the ticker matches by singer name and the
