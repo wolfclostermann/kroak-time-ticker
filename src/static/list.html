@@ -1407,6 +1407,35 @@
       msgEl.className = 'req-msg ' + kind;
     }
 
+    // A phone's connection can drop just as it sends (a Wi-Fi/mobile switch,
+    // the ticker restarting), and browsers don't resend a POST themselves.
+    // Sending again is safe: the server refuses a repeat of a song it has.
+    async function sendRequest(body) {
+      const waits = [1000, 2500];
+      for (let tries = 0; ; tries++) {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 12000);
+        try {
+          const r = await fetch('/api/request', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body,
+            signal: ctl.signal,
+          });
+          const res = await r.json().catch(() => ({}));
+          // Refused as a repeat of our own earlier try: that one got through.
+          if (tries > 0 && res.duplicate) return { ok: true, request_id: null };
+          return r.ok || res.duplicate ? res : { ok: false, error: res.error };
+        } catch (_) {
+          if (tries >= waits.length) throw new Error('Couldn\'t reach the DJ — check your connection and tap Send again.');
+          showMsg('Connection hiccup — trying again…', 'err');
+          await new Promise(done => setTimeout(done, waits[tries]));
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const singer = nameEl.value.trim(), artist = artistEl.value.trim(), title = titleEl.value.trim();
@@ -1418,21 +1447,16 @@
 
       submitEl.disabled = true;
       try {
-        const r = await fetch('/api/request', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            singer, artist, title,
-            key_change: Number(keyEl.value) || 0,
-            device_id: deviceId(),
-            fingerprint: fingerprint(),
-            in_catalog: inCatalog,
-            comment: REQUESTS_CFG.comment_field ? commentEl.value.trim() : '',
-          }),
-        });
-        const res = await r.json().catch(() => ({}));
+        const res = await sendRequest(JSON.stringify({
+          singer, artist, title,
+          key_change: Number(keyEl.value) || 0,
+          device_id: deviceId(),
+          fingerprint: fingerprint(),
+          in_catalog: inCatalog,
+          comment: REQUESTS_CFG.comment_field ? commentEl.value.trim() : '',
+        }));
         // A repeat of a song that already got through: reassure, don't alarm.
-        if (!res.duplicate && (!r.ok || !res.ok)) throw new Error(res.error || 'Something went wrong — please try again.');
+        if (!res.duplicate && !res.ok) throw new Error(res.error || 'Something went wrong — please try again.');
 
         save(NAME_KEY, singer);
         if (res.duplicate) showSent('The DJ already has this one!', res.error, null);
