@@ -563,17 +563,13 @@
   .my-reqs li.deleted     { opacity: 0.55; }
   .my-reqs li.dismissed .my-req-song { color: var(--muted); text-decoration: line-through; }
   .my-req-rejected {
-    margin-top: 8px;
-    padding: 12px 14px;
-    border-radius: 8px;
-    background: #b3261e;
-    color: #fff;
-    font-size: 16px;
-    font-weight: 700;
-    overflow-wrap: anywhere;
+    margin: 2px 0 0 18px;
+    color: #ff6b61;
+    font-size: 14px;
+    font-weight: 600;
   }
   .my-req-rejected.new { animation: rejected-in 0.8s ease-out 3; }
-  @keyframes rejected-in { 50% { background: #e5483f; box-shadow: 0 0 0 6px rgba(229, 72, 63, 0.35); } }
+  @keyframes rejected-in { 50% { opacity: 0.3; } }
   @media (prefers-reduced-motion: reduce) { .my-req-rejected.new { animation: none; } }
   .my-req-swap { margin-top: 4px; font-size: 13px; overflow-wrap: anywhere; }
   .my-req-swap .who { color: var(--muted); }
