@@ -384,7 +384,21 @@
     font-size: 16px;
     cursor: pointer;
   }
-  .req-submit:disabled { opacity: 0.6; cursor: wait; }
+  .req-submit:disabled { opacity: 0.75; cursor: wait; }
+  .req-submit.sending::before {
+    content: "";
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    margin-right: 10px;
+    vertical-align: -3px;
+    border: 3px solid rgba(4, 23, 10, 0.25);
+    border-top-color: #04170a;
+    border-radius: 50%;
+    animation: req-spin 0.8s linear infinite;
+  }
+  @keyframes req-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .req-submit.sending::before { animation-duration: 3s; } }
   .req-close {
     background: none;
     color: var(--muted);
@@ -1436,6 +1450,12 @@
       }
     }
 
+    function setSending(on) {
+      submitEl.disabled = on;
+      submitEl.classList.toggle('sending', on);
+      submitEl.textContent = on ? 'Sending…' : 'Send request';
+    }
+
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const singer = nameEl.value.trim(), artist = artistEl.value.trim(), title = titleEl.value.trim();
@@ -1445,7 +1465,8 @@
       const inCatalog = !!(cat && selSong !== null
         && cat.title[selSong] === title && cat.artists[cat.songArtist[selSong]] === artist);
 
-      submitEl.disabled = true;
+      setSending(true);
+      showMsg('', '');
       try {
         const res = await sendRequest(JSON.stringify({
           singer, artist, title,
@@ -1469,7 +1490,7 @@
       } catch (err) {
         showMsg(err.message || 'Couldn\'t send — check your connection and try again.', 'err');
       } finally {
-        submitEl.disabled = false;
+        setSending(false);
       }
     });
 
