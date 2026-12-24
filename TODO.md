@@ -132,6 +132,12 @@ Useful formulas:
   keeps the last good list and retries after 15 s. Serial `0` or none fetches nothing. **Left:**
   try it live against kroak-time-pro's full library (about 2 MB of JSON for 40k songs).
 
+- [x] **Emoticons in singer names, with kroak-time-pro (its Q8).** **Done (2026-12-24,
+  `feature/reject-nameless-requests`, `c53086b`)**: kroak-time-pro turns emoticons in a requested
+  name into emoji (`<3` ♥, `:D` 😀); the ticker refuses a name with no letter or digit besides
+  emoticons, on the singer page and in `POST /api/request` (`src/singer_name.rs`). **Tested** by
+  the owner in both the app and the ticker (2026-12-24).
+
 - [ ] **Let the host reject or remove a request in the ticker.** Today the host can only reply with
   a message (`set_message`). Rejections and deletions made in kroak-time-pro will arrive through
   the item above; this is for the ticker's own TUI (e.g. before kroak-time-pro takes a request, or
