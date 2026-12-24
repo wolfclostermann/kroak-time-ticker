@@ -149,6 +149,15 @@ pub struct TickerConfig {
     #[serde(default = "default_badge_held_text")]
     pub badge_held_text: String,
 
+    /// Show each singer's song (title and artist) on the /scroll ticker.
+    /// Default true; false shows just the singer names.
+    #[serde(default = "default_true")]
+    pub show_song_titles_on_ticker: bool,
+
+    /// The same for the dashboard (/), the page singers open on their phones.
+    #[serde(default = "default_true")]
+    pub show_song_titles_on_dashboard: bool,
+
     /// Show elapsed / remaining time and a progress bar for the song on
     /// stage, under the current singer on the dashboard (/), and a progress
     /// bar along the bottom of the /scroll banner. Needs a
@@ -191,6 +200,8 @@ impl Default for TickerConfig {
             badge_now_text: default_badge_now_text(),
             badge_next_text: default_badge_next_text(),
             badge_held_text: default_badge_held_text(),
+            show_song_titles_on_ticker: true,
+            show_song_titles_on_dashboard: true,
             show_song_progress: true,
             queue_info: QueueInfoConfig::default(),
             sing_time: SingTimeConfig::default(),
@@ -642,6 +653,9 @@ const CONFIG_HEADER: &str = r##"# kroak-time-ticker configuration
 # badge_now_text = "NOW"           # Badge text marking the current singer's row in the table.
 # badge_next_text = "NEXT"         # Badge text marking the next singer's row in the table.
 # badge_held_text = "ON HOLD"      # Badge text marking a held act's row in the table.
+# show_song_titles_on_ticker = true # Show each singer's song title and artist on /scroll.
+#                                   # false = just the singer names.
+# show_song_titles_on_dashboard = true # The same for the dashboard (/), the singers' page.
 # show_song_progress = true        # Elapsed / remaining time + progress bar for the song on
 #                                   # stage, under the current singer on the dashboard.
 #

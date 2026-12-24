@@ -211,6 +211,8 @@
     border-collapse: collapse;
   }
 
+  .no-titles th:nth-child(3), .no-titles td:nth-child(3) { display: none; }
+
   thead th {
     text-align: left;
     padding: 8px 14px;
@@ -689,7 +691,7 @@
   </div>
 </div>
 
-<table>
+<table id="rotation-table">
   <thead>
     <tr>
       <th style="width:120px">#</th>
@@ -759,6 +761,11 @@
   // ── Singer timing (kroak-time's sings_in_secs / sings_at) ───────────────────
   const singCfg      = TICKER_CFG.sing_time || {};
   const showSingTime = !!(singCfg.enabled && singCfg.show_per_singer);
+
+  // [ticker].show_song_titles_on_dashboard off: singer names only, without the song column.
+  // Only hides the text; whether a singer has a song still decides who is listed.
+  const showTitles = TICKER_CFG.show_song_titles_on_dashboard !== false;
+  document.getElementById('rotation-table').classList.toggle('no-titles', !showTitles);
 
   // ── Queue banner (singer count + estimated queue time + fairness note) ──────
   // Same wording as the ticker's queue-info banner and fairness note on /scroll.
@@ -841,7 +848,7 @@
   }
 
   function songDisplay(singer) {
-    if (!singer || !singer.next_song_title) return null;
+    if (!showTitles || !singer || !singer.next_song_title) return null;
     let s = esc(singer.next_song_title);
     if (singer.next_song_artist) s += ` — ${esc(singer.next_song_artist)}`;
     return s;
