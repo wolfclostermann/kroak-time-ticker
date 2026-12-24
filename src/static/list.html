@@ -1483,6 +1483,8 @@
       e.preventDefault();
       const singer = nameEl.value.trim(), artist = artistEl.value.trim(), title = titleEl.value.trim();
       if (!singer) { showMsg('Please put your name in.', 'err'); return nameEl.focus(); }
+      // A name needs a letter or a number. The server also refuses one of only emoticons ("<3", ":D").
+      if (!/[\p{L}\p{N}]/u.test(singer)) { showMsg('Please put your name in, with at least one letter or number.', 'err'); return nameEl.focus(); }
       if (!title) { showMsg('Which song? Fill in the title.', 'err'); return titleEl.focus(); }
 
       const inCatalog = !!(cat && selSong !== null

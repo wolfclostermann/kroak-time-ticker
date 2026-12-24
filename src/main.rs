@@ -5,6 +5,7 @@ mod ngrok_tunnel;
 mod paths;
 mod requests;
 mod server;
+mod singer_name;
 mod state;
 mod tui;
 
