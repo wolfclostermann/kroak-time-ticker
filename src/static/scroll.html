@@ -119,8 +119,12 @@
       .replace(/>/g, '&gt;');
   }
 
+  // [ticker].show_song_titles_on_ticker off: singer names only. Only hides the text;
+  // whether a singer has a song still decides who is listed.
+  const showTitles = TICKER_CFG.show_song_titles_on_ticker !== false;
+
   function songHtml(singer) {
-    if (!singer.next_song_title) return '';
+    if (!showTitles || !singer.next_song_title) return '';
     let s = `<span class="dot">·</span><span class="song-title">${esc(singer.next_song_title)}</span>`;
     if (singer.next_song_artist) {
       s += ` <span class="song-artist">by ${esc(singer.next_song_artist)}</span>`;
@@ -246,7 +250,7 @@
     if (held.length === 0) return '';
     const entries = held.map(r => {
       let html = `${singTimeHtml(r, TICKER_CFG.sing_time)}<span class="up-singer">${esc(r.name)}</span>`;
-      if (r.next_song_title) html += `<span class="up-song">${esc(r.next_song_title)}</span>`;
+      if (showTitles && r.next_song_title) html += `<span class="up-song">${esc(r.next_song_title)}</span>`;
       return html;
     }).join('<span class="pipe">  </span>');
     return `<span class="seg"><span class="lbl-held">${esc(SCROLL_CFG.label_held || 'ON HOLD')}</span>${entries}</span>`;
@@ -354,7 +358,7 @@
     shown.forEach((r, i) => {
       const num  = i + skipNames.size + 1;
       let   html = `<span class="up-num">${num}.</span>${singTimeHtml(r, singCfg)}<span class="up-singer">${esc(r.name)}</span>`;
-      if (r.next_song_title) html += `<span class="up-song">${esc(r.next_song_title)}</span>`;
+      if (showTitles && r.next_song_title) html += `<span class="up-song">${esc(r.next_song_title)}</span>`;
       chunk.push(html);
       position++;
       if (cfg.show_every_n_singers > 0 && position % cfg.show_every_n_singers === 0) {

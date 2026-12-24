@@ -162,6 +162,8 @@ define_fields! {
     BadgeNowText => ticker.badge_now_text, Text, false, "Badge text marking the current singer's row in the dashboard table.";
     BadgeNextText => ticker.badge_next_text, Text, false, "Badge text marking the next singer's row in the dashboard table.";
     BadgeHeldText => ticker.badge_held_text, Text, false, "Badge text marking a held act's row in the dashboard table.";
+    TitlesOnTicker => ticker.show_song_titles_on_ticker, Bool, false, "Show each singer's song title and artist on the ticker (/scroll). Off = just the singer names.";
+    TitlesOnDashboard => ticker.show_song_titles_on_dashboard, Bool, false, "Show each singer's song title and artist on the singer page (/). Off = just the singer names.";
     ShowSongProgress => ticker.show_song_progress, Bool, false, "Show elapsed / remaining time and a progress bar for the song on stage: under the current singer on the dashboard (/), and along the bottom of /scroll.";
     QiShowAtStart => ticker.queue_info.show_at_start, Bool, false, "Show the singer-count/queue-time banner as soon as the ticker loads.";
     QiEveryN => ticker.queue_info.show_every_n_singers, Num, false, "Re-show the singer-count/queue-time banner after this many singers take their turn. 0 disables the recurring banner.";
@@ -234,6 +236,8 @@ const TABS: [Tab; 4] = [
             F(Key::RqEnabled, Some("phone_requests")),
             F(Key::EmptyThenText, Some("empty_queue_prompt")),
             G("Queue display"),
+            F(Key::TitlesOnTicker, Some("song_titles_on_ticker")),
+            F(Key::TitlesOnDashboard, Some("song_titles_on_page")),
             F(Key::ShowAllSingers, None),
             F(Key::SingerCount, None),
             F(Key::ShowHeldOnDashboard, None),
@@ -354,6 +358,7 @@ fn inactive(cfg: &Config, k: Key) -> Option<&'static str> {
         RqComment | RqMaxPending | RqDupWindow | RqCatalog | RqContract if !cfg.requests.enabled => Some("phone requests are off (Tonight)"),
         TiktokButtonText | TiktokButtonUrl if !t.show_tiktok_live => Some("TikTok button is off (Tonight)"),
         SingerCount if t.show_all_singers => Some("overridden by show_all_singers"),
+        ScColorSong if !t.show_song_titles_on_ticker => Some("song_titles_on_ticker is off (Tonight)"),
         ScColorProgress | ScProgressHeight if !t.show_song_progress => Some("song_progress is off (Tonight)"),
         StPerSinger | StFormat if !t.sing_time.enabled => Some("sing times are off"),
         StInBanner if !t.sing_time.enabled => Some("sing times are off (Tonight)"),
