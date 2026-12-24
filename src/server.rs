@@ -395,6 +395,10 @@ fn clean_to(s: &str, max_len: usize) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max_len).collect()
 }
 
+/// Shown when a singer name has no letter or digit besides emoticons ("<3", ":D", "<>"):
+/// kroak-time-pro would find no singer in it (`singer_name`).
+const NO_NAME_ERROR: &str = "Please put your name in, with at least one letter or number, so the host knows who to call up.";
+
 fn clean_device_id(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(64).collect()
 }
@@ -487,6 +491,9 @@ fn submit_handler(cfg: SharedConfig, store: RequestStore, body: RequestBody) -> 
     let title = clean(&body.title);
     if singer.is_empty() || title.is_empty() {
         return reply(StatusCode::BAD_REQUEST, serde_json::json!({ "ok": false, "error": "Please fill in your name and a song title." }));
+    }
+    if !crate::singer_name::is_name(&singer) {
+        return reply(StatusCode::BAD_REQUEST, serde_json::json!({ "ok": false, "error": NO_NAME_ERROR }));
     }
     let fingerprint: String = body.fingerprint.chars().filter(|c| c.is_ascii_alphanumeric()).take(64).collect();
     let mut device_id = clean_device_id(&body.device_id);
