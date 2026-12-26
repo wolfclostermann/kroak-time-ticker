@@ -173,6 +173,7 @@ impl Sent {
             HostStatus::Sung => (Stage::Sung, None),
             HostStatus::Deleted => (Stage::Deleted, None),
             HostStatus::Dismissed => (Stage::Dismissed, None),
+            HostStatus::Held => (Stage::OnHold, None),
             HostStatus::Queued => {
                 let Some(act) = h.act.as_deref() else { return (Stage::Queued, h.sings_in_secs) };
                 // The act, with this as its next song.
@@ -265,6 +266,13 @@ impl Sent {
             Some((a, t)) => (Some(a), Some(t)),
             None => (None, None),
         };
+        let note = state
+            .filter(|_| !self.cancelled)
+            .and_then(|st| live_entry(st, source, self.request_id))
+            .and_then(|h| h.message.as_deref())
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(Into::into);
         Tracked {
             request_id: self.request_id,
             singer: self.singer.clone(),
@@ -275,6 +283,7 @@ impl Sent {
             sings_in_secs,
             queued_artist,
             queued_title,
+            note,
             message: self.message.clone(),
             device_code: device_code(&self.device_id),
         }
@@ -343,6 +352,11 @@ pub struct Tracked {
     pub queued_artist: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub queued_title: Option<String>,
+    /// kroak-time-pro's wording for a request that waits for something (its
+    /// act is on hold, its song isn't there yet), while it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Typed by the host in the TUI.
     pub message: Option<HostMessage>,
     #[serde(skip)]
     pub device_code: String,
@@ -1144,6 +1158,7 @@ mod tests {
             artist: title.map(|_| "Candi Staton".into()),
             title: title.map(Into::into),
             sings_in_secs: secs,
+            message: None,
         }
     }
 
@@ -1224,6 +1239,32 @@ mod tests {
         let st = with_held(state(Some(bob()), None, vec![bob()], true), vec![nehanda()]);
         store.observe(with_requests(st, vec![status(r.request_id, HostStatus::Queued, Some("Nehanda & b"), Some(SWAP), None)]));
         assert_eq!(stage_of(&store, "dev-a"), Stage::OnHold);
+    }
+
+    #[test]
+    fn the_hosts_wording_shows_while_the_request_waits() {
+        let store = RequestStore::in_memory();
+        let r = store.submit_at(new_req("dev-a"), 0, 6 * HOUR, 1000).unwrap();
+        let told = |status_, message: Option<&str>| {
+            let mut entry = status(r.request_id, status_, Some("Nehanda & b"), Some(SWAP), None);
+            entry.message = message.map(Into::into);
+            store.observe(with_requests(state(Some(bob()), None, vec![bob(), nehanda()], true), vec![entry]));
+            let t = tracked_of(&store);
+            (t.stage, t.note)
+        };
+        assert_eq!(told(HostStatus::Queued, Some("Sourcing this track")), (Stage::Queued, Some("Sourcing this track".into())));
+        assert_eq!(told(HostStatus::Held, Some("Held for the next round")), (Stage::OnHold, Some("Held for the next round".into())));
+        // The song is there: nothing left to say.
+        assert_eq!(told(HostStatus::Queued, None), (Stage::Queued, None));
+        assert_eq!(told(HostStatus::Queued, Some("  ")), (Stage::Queued, None));
+        assert!(tracked_of(&store).message.is_none(), "not a message typed in the TUI");
+    }
+
+    #[test]
+    fn held_and_its_message_are_read() {
+        let json = r#"{"source":"kroak-time-ticker","request_id":1,"status":"held","message":"Back soon"}"#;
+        let held: RequestStatus = serde_json::from_str(json).unwrap();
+        assert_eq!((held.status, held.message.as_deref()), (HostStatus::Held, Some("Back soon")));
     }
 
     #[test]
