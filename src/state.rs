@@ -93,6 +93,10 @@ pub struct RequestStatus {
     /// Only while queued, and only when it's the act's next song.
     #[serde(default)]
     pub sings_in_secs: Option<i64>,
+    /// What the phone shows beside it, as it is: the host's wording while the
+    /// act is on hold, or while the song is still being found.
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 /// kroak-time-pro's `status` for a request.
@@ -101,8 +105,11 @@ pub struct RequestStatus {
 pub enum HostStatus {
     /// In its Requests pane, nothing done with it yet.
     Pending,
-    /// A song added for it waits in an act's list (also a held act's).
+    /// A song added for it waits in an act's list (also a held act's, from
+    /// builds that don't send `held`).
     Queued,
+    /// The same, its act on hold.
+    Held,
     /// Its song is loaded, playing or paused.
     OnStage,
     Sung,
