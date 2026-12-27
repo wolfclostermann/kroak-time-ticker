@@ -356,7 +356,8 @@
     };
 
     shown.forEach((r, i) => {
-      const num  = i + skipNames.size + 1;
+      // The host's own number, when kroak-time-pro sends it.
+      const num  = r.number ?? (i + skipNames.size + 1);
       let   html = `<span class="up-num">${num}.</span>${singTimeHtml(r, singCfg)}<span class="up-singer">${esc(r.name)}</span>`;
       if (showTitles && r.next_song_title) html += `<span class="up-song">${esc(r.next_song_title)}</span>`;
       chunk.push(html);

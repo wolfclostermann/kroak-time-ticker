@@ -852,6 +852,7 @@ mod tests {
             sings_in_secs: Some(600),
             sings_at: None,
             past_end_time: false,
+            number: None,
         }
     }
 

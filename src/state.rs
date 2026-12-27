@@ -26,6 +26,11 @@ pub struct Singer {
     /// which doesn't send it. See `hide_past_end_*` in `[ticker]`.
     #[serde(default)]
     pub past_end_time: bool,
+    /// kroak-time-pro: the number the host's Queue shows for this act. `null`
+    /// for the act singing when the next one is number 1 ("chaos mode"), and
+    /// for held acts; absent from kroak-time, and then we count for ourselves.
+    #[serde(default)]
+    pub number: Option<u32>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

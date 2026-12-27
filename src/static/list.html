@@ -1032,7 +1032,8 @@
         let badgeHtml;
         if (isNow)       badgeHtml = `<span class="badge badge-now">${esc(TICKER_CFG.badge_now_text || 'NOW')}</span>`;
         else if (isNext) badgeHtml = `<span class="badge badge-next">${esc(TICKER_CFG.badge_next_text || 'NEXT')}</span>`;
-        else             badgeHtml = `<span class="badge badge-num">${i + 1}</span>`;
+        // The host's own number, when kroak-time-pro sends it.
+        else             badgeHtml = `<span class="badge badge-num">${singer.number ?? (i + 1)}</span>`;
 
         const songTitle  = singer.next_song_title;
         const songArtist = singer.next_song_artist;
